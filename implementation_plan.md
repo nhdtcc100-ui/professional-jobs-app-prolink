@@ -22,7 +22,8 @@
 - تعثّرت استعادة الحسابات في الإنتاج لأن `prolink_get_my_profile` غير موجودة هناك؛ أضيفت قراءة بديلة مباشرة من `profiles`، ثم إنشاء الملف وإعادة القراءة عند غيابه، مع شاشة خطأ قابلة لإعادة المحاولة أو تسجيل الخروج بدل التحميل اللانهائي.
 - لم يتم تطبيق Migration على قاعدة الإنتاج، ولم يتم اختبار الرفع على جهاز Android أو iPhone فعلي.
 - نتائج التحقق المحلي بتاريخ 2026-11-29: TypeScript والبناء ناجحان، و`npm audit --omit=dev` بلا ثغرات، و44 اختبار Playwright ناجحة على Chrome وFirefox وiPhone وiPad، وأعلى LCP مقاس 1117ms وCLS صفر.
-- نجحت مزامنة Capacitor لـ Android وiOS، ونجح بناء `C:/prolink_out/app/outputs/apk/debug/app-debug.apk` بالإصدار `3.1.1 (32)` وبصمة SHA-256: `d2340855e5324775db7159ea8e82eedda8589cdbc5a0ea58fedb3fdfea7be17d`. استُخدم JDK 25 مؤقتًا للتحقق المحلي بسبب غياب JDK 21؛ إصدار الإنتاج يبقى على JDK 21. لا يوجد جهاز Android متصل، ولم يُنشأ iOS Archive لأن البيئة Windows وليست macOS/Xcode.
+- نجحت مزامنة Capacitor لـ Android وiOS، ونجح بناء `C:/prolink_out/app/outputs/apk/debug/app-debug.apk` بالإصدار `3.1.1 (32)` وبصمة SHA-256: `fbcca87df73743cfd4bb04c0b4e32c55c78637bcd3830fd94624637836f8c1cd`. استُخدم JDK 25 مؤقتًا للتحقق المحلي بسبب غياب JDK 21؛ إصدار الإنتاج يبقى على JDK 21. لا يوجد جهاز Android متصل، ولم يُنشأ iOS Archive لأن البيئة Windows وليست macOS/Xcode.
+- دُفع إصلاح الإنتاج في الـ commit `31bb7ac34f1a6ac230e75e1fccd9195aff96daf5`، ونجح نشر GitHub Pages في التشغيل `46319284700`؛ تأكدت الحزمة المباشرة `index-BVPij93x.js` من وجود شاشة الاستعادة وقراءة `profiles` البديلة.
 
 ## 3. شروط النشر الإلزامية
 
