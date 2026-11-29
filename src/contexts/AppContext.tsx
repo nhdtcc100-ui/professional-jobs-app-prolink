@@ -17,7 +17,6 @@ interface AppContextType {
   user: any | null;
   appUser: AppUser | null;
   loading: boolean;
-  needsRole: boolean;
   authLoading: boolean;
   authMode: 'login' | 'signup' | 'phone';
   setAuthMode: (mode: 'login' | 'signup' | 'phone') => void;
@@ -108,7 +107,6 @@ interface AppContextType {
   setAllUsers: React.Dispatch<React.SetStateAction<AppUser[]>>;
   setPosts: React.Dispatch<React.SetStateAction<Post[]>>;
   setMessages: React.Dispatch<React.SetStateAction<any[]>>;
-  selectRole: (role: 'seeker' | 'employer' | 'freelancer', extraData?: Record<string, any>) => Promise<void>;
   handleSyncSignal: (targetUser: AppUser) => Promise<void>;
   handleAcceptSync: (notif: AppNotification) => Promise<void>;
   handleAcceptConnection: (connId: string) => Promise<void>;
@@ -200,7 +198,7 @@ export const mapProfile = (p: any): any => {
     job_title: resolvedTitle,
     avatar: p.avatar_url || p.avatar || p.photo_url || p.image_url || null,
     avatar_url: p.avatar_url || p.avatar || p.photo_url || p.image_url || null,
-    role: p.role ?? '',  // لا تضع قيمة افتراضية — القيمة الفارغة مهمة لتحديد needsRole
+    role: typeof p.role === 'string' && p.role.trim() ? p.role : 'seeker',
     bio: p.bio || '',
     location: p.location || '',
     companyName: p.company_name || p.companyName || '',
@@ -320,7 +318,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
-  const [needsRole, setNeedsRole] = useState(false);
   const [authLoading, setAuthLoading] = useState(false);
   // ── Guest Mode State ──
   const [isGuestMode, setIsGuestMode] = useState<boolean>(() => {
@@ -1048,7 +1045,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (result.error) throw result.error;
 
       if (result.isNewUser) {
-        addToast('تم إنشاء حساب الهاتف بنجاح! 🎉 اختر دورك للمتابعة.');
+        addToast('تم إنشاء حساب الهاتف بنجاح! 🎉');
       } else {
         addToast('تم تسجيل الدخول بنجاح! 🚀');
       }
@@ -1069,7 +1066,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setAllUsers([]);
     setMessages([]);
     setNotifications([]);
-    setNeedsRole(false);
     setAuthMode('login');
 
     // حفظ الثيم قبل المسح ثم استعادته
@@ -1087,34 +1083,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       await authService.logout();
     } catch (err) {
       console.warn("Supabase signout handled:", err);
-    }
-  };
-
-  const selectRole = async (role: 'seeker' | 'employer' | 'freelancer', extraData?: Record<string, any>) => {
-    if (!user) return;
-    try {
-      const mergedUserData = {
-        ...(user.user_metadata as Record<string, unknown>),
-        ...(extraData || {})
-      };
-      const { error } = await authService.selectRole(user.id, role, mergedUserData);
-      if (error) throw error;
-
-      // ✅ أعِد تحميل الـ profile من قاعدة البيانات للتأكد من التحديث
-      const { data: profile } = await authService.getProfile(user.id);
-      if (profile) {
-        setAppUser(mapProfile(profile));
-      }
-
-      // ✅ الآن نُعيِّن needsRole=false فقط بعد التحقق من وجود profile محدَّث
-      setNeedsRole(false);
-      const roleName = role === 'seeker' ? 'باحث عن عمل' : role === 'employer' ? 'صاحب عمل' : 'عمل حر / كشفي';
-      addToast(`✅ تم تفعيل حسابك كـ ${roleName}! مرحباً بك.`);
-
-      // ✅ إعادة تحميل البيانات لتحديث عداد المنشورات والإحصائيات فوراً
-      setTimeout(() => fetchAllData(true, user.id), 300);
-    } catch (e: any) {
-      addToast("خطأ في حفظ البيانات: " + e.message, "error");
     }
   };
 
@@ -2130,30 +2098,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setUser(u as any);
           let { data: profile } = await authService.getProfile(u.id);
           if (profile) {
-            // ✅ إذا اختار المستخدم دوراً محدداً أثناء التسجيل (مثلاً باحث عن عمل)، نضمن اعتماده وتحديث قاعدة البيانات
-            if (u.user_metadata?.role && profile.role !== u.user_metadata.role && !isUserAdmin(profile)) {
-              profile.role = u.user_metadata.role;
-              try {
-                await supabase.from('profiles').update({ role: u.user_metadata.role }).eq('id', u.id);
-              } catch (_) {}
-            }
-
-            // ✅ مصدر واحد للحقيقة: role من DB فقط. لا نعتمد user_metadata كبديل
-            // إذا كان الدور فارغاً → شاشة اختيار الدور (needsRole=true)
             const mapped = mapProfile(profile);
             setAppUser(mapped);
             setAllUsers(prev => {
               if (prev.some(e => e.id === mapped.id)) return prev;
               return [...prev, mapped];
             });
-            const hasRole = profile.role && profile.role !== '';
-            setNeedsRole(!hasRole);
 
-            // ✅ Load all data immediately on app open (fixes dashboard refresh bug)
-            // Pass userId explicitly to avoid stale closure on `user` state
-            if (hasRole) {
-              setTimeout(() => fetchAllData(true, session.user.id), 50);
-            }
+            setTimeout(() => fetchAllData(true, session.user.id), 50);
           }
         }
       } catch (e) {
@@ -2190,9 +2142,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             const { data: profile } = await authService.getProfile(session.user.id);
             if (profile) {
               const mapped = mapProfile(profile);
-              setAppUser(prev => prev ?? mapped); // فقط إذا لم يكن محمّلاً
-              const hasRole = profile.role && profile.role !== '';
-              if (hasRole && !isFetchingAllData.current) {
+              setAppUser(prev => prev ?? mapped);
+              if (!isFetchingAllData.current) {
                 fetchAllData(true, session.user.id);
               }
             }
@@ -2252,16 +2203,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
 
           if (profile) {
-            // ✅ إذا اختار المستخدم دوراً محدداً أثناء التسجيل (مثلاً باحث عن عمل)، نضمن اعتماده وتحديث قاعدة البيانات
-            if (u.user_metadata?.role && profile.role !== u.user_metadata.role && !isUserAdmin(profile)) {
-              profile.role = u.user_metadata.role;
-              try {
-                await supabase.from('profiles').update({ role: u.user_metadata.role }).eq('id', u.id);
-              } catch (_) {}
-            }
-
-            // ✅ مصدر واحد للحقيقة: role من DB فقط. لا نعتمد user_metadata كبديل
-            // إذا كان الدور فارغاً → شاشة اختيار الدور (needsRole=true)
             const mapped = mapProfile(profile);
             setAppUser(mapped);
             setAllUsers(prev => {
@@ -2270,23 +2211,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               }
               return [...prev, mapped];
             });
-            const isAdm = isUserAdmin(profile);
-            const hasValidRole = profile.role === 'seeker' || profile.role === 'employer' || profile.role === 'freelancer';
-            const hasRole = isAdm || hasValidRole;
-            setNeedsRole(!hasRole);
 
-            // ✅ تحميل فوري وشامل لجميع البيانات (منشورات، وظائف، مستخدمين) لأي مستخدم (إيميل أو هاتف)
             fetchAllData(true, u.id, true);
-            if (hasRole) {
-              fetchMyGroups();
-            }
+            fetchMyGroups();
           } else {
             console.error('[AppContext] Failed to create or fetch profile for user:', u.id);
-            setNeedsRole(true);
           }
         } catch (e) {
           console.error('[AppContext] Profile load error:', e);
-          setNeedsRole(true);
         } finally {
           clearTimeout(timeout);
           isInitialized = true;
@@ -2295,7 +2227,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       } else {
         // ── تسجيل الخروج ──────────────────────────────────────────────
         setAppUser(null);
-        setNeedsRole(false);
         setLoading(false);
       }
     });
@@ -2373,7 +2304,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // ─── Realtime Subscriptions & Background Refresh ─────────────────────────
   useEffect(() => {
-    if (!user || needsRole) return;
+    if (!user) return;
 
     fetchAllData();
     fetchMyGroups();
@@ -2420,7 +2351,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     const setupRealtimeSubscriptions = (force = false) => {
-      if (!user || needsRole) return;
+      if (!user) return;
 
       // ⚡ Skip if channel is already healthy (prevents unnecessary teardown)
       if (!force && isChannelsHealthy()) {
@@ -2690,7 +2621,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const handleVisibilityChange = async () => {
       resetStuckLocksAndQueues();
-      if (document.visibilityState !== 'visible' || !user || needsRole) return;
+      if (document.visibilityState !== 'visible' || !user) return;
       try {
         await ensureFreshSession();
       } catch (_) {}
@@ -2706,7 +2637,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const handleOnline = async () => {
       resetStuckLocksAndQueues();
-      if (!user || needsRole) return;
+      if (!user) return;
       try {
         await ensureFreshSession();
       } catch (_) {}
@@ -2726,12 +2657,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         activeChannelsRef.current = [];
       }
     };
-  }, [user?.id, needsRole]);
+  }, [user?.id]);
 
   const value = {
     user: isGuestMode ? null : user,
     appUser: isGuestMode ? null : appUser,
-    loading, needsRole, authLoading, authMode, setAuthMode,
+    loading, authLoading, authMode, setAuthMode,
     pendingEmailVerification, setPendingEmailVerification,
     posts: effectivePosts, hasMorePosts, isLoadingMorePosts, loadMorePosts, jobs: effectiveJobs, allUsers: effectiveAllUsers, connections, seenConnectionIds, setSeenConnectionIds,
     notifications, readNotifIds, setReadNotifIds, readNotifTimestamps,
@@ -2752,7 +2683,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setAppUser(u);
     },
     setNotifications, setAllUsers, setPosts, setMessages, setMyGroups,
-    selectRole, handleSyncSignal, handleAcceptSync, handleAcceptConnection, handleRejectConnection, handleLike, likedPosts, handleDislike, dislikedPosts, handleAddComment, handleEchoPost, handleDeletePost, handleDeleteJob, setJobs, handleRelocateToUser, toggleProRank,
+    handleSyncSignal, handleAcceptSync, handleAcceptConnection, handleRejectConnection, handleLike, likedPosts, handleDislike, dislikedPosts, handleAddComment, handleEchoPost, handleDeletePost, handleDeleteJob, setJobs, handleRelocateToUser, toggleProRank,
     authEmail, setAuthEmail, authPhone, setAuthPhone, authName, setAuthName, authPassword, setAuthPassword,
     fetchMyGroups,
     allGroups,

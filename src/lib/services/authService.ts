@@ -12,12 +12,10 @@ import { sanitizeInput, validateEmail, validatePassword } from '../security/inpu
  * تدفق التسجيل بالبريد الإلكتروني (مع تأكيد البريد مُفعَّل):
  *
  * 1. emailSignUp()     → Supabase ينشئ auth.users + يرسل بريد تأكيد
- * 2. DB Trigger        → يُنشئ profile (role=NULL) تلقائياً
+ * 2. DB Trigger        → يُنشئ profile تلقائياً مع الدور المختار عند التسجيل
  * 3. المستخدم يفتح الرابط → Supabase يُطلق SIGNED_IN event
- * 4. onAuthStateChange → getProfile() → profile موجود (role=NULL)
- * 5. needsRole = true  → شاشة اختيار الدور
- * 6. selectRole()      → يُحدِّث role في profiles
- * 7. المستخدم يدخل التطبيق ✅
+ * 4. onAuthStateChange → getProfile() → قراءة الدور من profiles
+ * 5. المستخدم يدخل التطبيق مباشرة بشاشة الدخول القديمة ✅
  */
 
 export const authService = {
@@ -91,12 +89,11 @@ export const authService = {
 
   // ── Email Sign Up ────────────────────────────────────────────────────────────
   /**
-   * ✅ التدفق الصحيح (مع تأكيد البريد):
+   * ✅ تدفق التسجيل القديم:
    * - ينشئ مستخدماً في auth.users
-   * - DB Trigger يُنشئ profile تلقائياً (role=NULL)
+   * - DB Trigger يُنشئ profile تلقائياً
    * - يُرسَل بريد التأكيد
-   * - المستخدم يُوجَّه لرسالة "تحقق من بريدك"
-   * - بعد التأكيد: onAuthStateChange → شاشة اختيار الدور
+   * - بعد التأكيد: onAuthStateChange → قراءة البروفايل والدخول للتطبيق
    */
   async emailSignUp(email: string, pass: string, name?: string, role: string = '') {
     const cleanEmail = sanitizeInput(email, 255).toLowerCase();
@@ -156,8 +153,7 @@ export const authService = {
         .maybeSingle();
 
       if (existing) {
-        // إذا كان الحساب موجوداً ولكن الدور فارغ أو تم تحديد دور جديد أثناء التسجيل
-        if (userData.role && existing.role !== userData.role) {
+        if (userData.role && !existing.role) {
           await supabase.from('profiles').update({ role: userData.role }).eq('id', userId);
         }
         return;

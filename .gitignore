@@ -28,6 +28,7 @@ tsc_errors.txt
 extracted_*.json
 tests/load/reports/
 tests/playwright/reports/
+test-results/
 playwright-report/
 *.json.bak
 scratch/

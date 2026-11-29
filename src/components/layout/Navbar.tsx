@@ -18,7 +18,6 @@ interface NavbarProps {
   setIsEditingProfile: (editing: boolean) => void;
   toggleProRank: () => void;
   setShowAdmin: (show: boolean) => void;
-  setIsSelectingRole: (selecting: boolean) => void;
   logout: () => void;
   theme?: 'light' | 'dark' | 'khaki';
   toggleTheme?: () => void;
@@ -37,7 +36,6 @@ export const Navbar: React.FC<NavbarProps> = ({
   setIsEditingProfile,
   toggleProRank,
   setShowAdmin,
-  setIsSelectingRole,
   logout,
   theme,
   toggleTheme

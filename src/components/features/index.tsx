@@ -8,7 +8,6 @@ export * from './ToastContainer';
 export * from './SearchView';
 export * from './ApplyJobModal';
 export * from './AuthView';
-export * from './RoleSelectionView';
 export * from './QuickShareJobModal';
 export * from './NewsDetailModal';
 export * from './OnboardingModal';

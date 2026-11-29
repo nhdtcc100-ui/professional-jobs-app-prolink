@@ -38,7 +38,7 @@
     "@capacitor/filesystem": "^8.1.6",
     "@capacitor/ios": "^8.6.3",
     "@capacitor/share": "^8.0.3",
-    "@fontsource-variable/noto-kufi-arabic": "^5.3.0",
+    "@fontsource-variable/cairo": "^5.3.0",
     "@fontsource/aref-ruqaa": "^5.3.0",
     "@supabase/supabase-js": "^2.104.0",
     "@tailwindcss/vite": "^4.1.14",

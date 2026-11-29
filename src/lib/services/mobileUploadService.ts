@@ -22,7 +22,7 @@
  */
 
 import { Capacitor } from '@capacitor/core';
-import type { MediaResult } from '@capacitor/camera';
+import type { MediaResult, Photo } from '@capacitor/camera';
 import { supabase } from '../supabase';
 import { generateUUID } from '../security/distributedId';
 import { snapshotFile, resolveMimeType, validateFile } from './imageService';
@@ -69,6 +69,24 @@ const IMAGE_BUCKETS: Record<string, string[]> = {
 };
 
 // ── Internal helpers ─────────────────────────────────────────────────────────
+
+function fileFromBase64Photo(photo: Photo): File {
+  if (!photo.base64String) throw new Error('لم تُرجع مكتبة الصور بيانات الصورة');
+  const binary = atob(photo.base64String);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  if (!bytes.length) throw new Error('الصورة المختارة فارغة');
+
+  const rawFormat = (photo.format || 'jpeg').toLowerCase().replace('jpeg', 'jpg');
+  const format = /^[a-z0-9]{2,5}$/.test(rawFormat) ? rawFormat : 'jpg';
+  const mime = format === 'jpg' ? 'image/jpeg' : `image/${format}`;
+  const file = new File([bytes], `photo_${Date.now()}.${format}`, {
+    type: mime,
+    lastModified: Date.now(),
+  });
+  (file as any).__isSnapshot = true;
+  return file;
+}
 
 async function readNativeMedia(photo: MediaResult, expectImage: boolean): Promise<Blob> {
   const expectedType = expectImage ? 'image/' : 'video/';
@@ -343,46 +361,51 @@ async function pickFile(type: UploadType): Promise<File | null> {
   // ── 1. Native Capacitor Camera / Gallery (تطبيق هجين) ─────────────────────
   if (isImage && Capacitor.isNativePlatform()) {
     try {
-      const { Camera, MediaTypeSelection } = await import('@capacitor/camera');
+      const { Camera, CameraResultType, CameraSource, MediaTypeSelection } = await import('@capacitor/camera');
+
+      if (type !== 'post-video') {
+        const photo = await Camera.getPhoto({
+          source: CameraSource.Photos,
+          resultType: CameraResultType.Base64,
+          quality: 85,
+          width: 1600,
+          height: 1600,
+          allowEditing: false,
+        });
+        const file = fileFromBase64Photo(photo);
+        (file as any).__webPath = photo.webPath;
+        return file;
+      }
+
       const { results } = await Camera.chooseFromGallery({
-        mediaType: type === 'post-video' ? MediaTypeSelection.All : MediaTypeSelection.Photo,
-        quality: 85,
+        mediaType: MediaTypeSelection.All,
         includeMetadata: true,
       });
       const photo = results[0];
       if (!photo) return null;
 
-      const expectImage = type !== 'post-video';
-      const blob = await withTimeout(
-        readNativeMedia(photo, expectImage),
-        30_000,
-        'قراءة الملف من الجهاز'
-      );
-      const blobSubtype = blob.type.startsWith(expectImage ? 'image/' : 'video/')
-        ? blob.type.split('/')[1]
-        : '';
+      const blob = await withTimeout(readNativeMedia(photo, false), 30_000, 'قراءة الملف من الجهاز');
+      const blobSubtype = blob.type.startsWith('video/') ? blob.type.split('/')[1] : '';
       const pathExtension = (photo.uri || photo.webPath || '').split('?')[0].split('.').pop()?.toLowerCase() || '';
-      const rawFormat = (photo.metadata?.format || blobSubtype || pathExtension || (expectImage ? 'jpg' : 'mp4'))
+      const rawFormat = (photo.metadata?.format || blobSubtype || pathExtension || 'mp4')
         .toLowerCase()
-        .replace(/^\./, '')
-        .replace('jpeg', 'jpg');
-      const format = /^[a-z0-9]{2,5}$/.test(rawFormat) ? rawFormat : (expectImage ? 'jpg' : 'mp4');
-      const mime = blob.type.startsWith(expectImage ? 'image/' : 'video/')
-        ? blob.type
-        : `${expectImage ? 'image' : 'video'}/${format === 'jpg' ? 'jpeg' : format}`;
-      const f = new File([blob], `photo_${Date.now()}.${format}`, {
+        .replace(/^\./, '');
+      const format = /^[a-z0-9]{2,5}$/.test(rawFormat) ? rawFormat : 'mp4';
+      const mime = blob.type.startsWith('video/') ? blob.type : `video/${format}`;
+      const file = new File([blob], `video_${Date.now()}.${format}`, {
         type: mime,
         lastModified: Date.now(),
       });
-      (f as any).__isSnapshot = true;
-      (f as any).__webPath = photo.webPath;
-      return f;
+      (file as any).__isSnapshot = true;
+      (file as any).__webPath = photo.webPath;
+      return file;
     } catch (e: any) {
       const msg = String(e?.message || '').toLowerCase();
       if (msg.includes('cancel') || msg.includes('dismiss') || msg.includes('no image')) return null;
-      throw new Error(msg.includes('permission') || msg.includes('denied')
-        ? 'اسمح بالوصول إلى مكتبة الصور من إعدادات الهاتف'
-        : 'تعذر اختيار الصورة من الهاتف');
+      if (msg.includes('permission') || msg.includes('denied')) {
+        throw new Error('اسمح بالوصول إلى مكتبة الصور من إعدادات الهاتف');
+      }
+      throw new Error(e instanceof Error && e.message ? e.message : 'تعذر اختيار الصورة من الهاتف');
     }
   }
 

@@ -290,9 +290,8 @@ export function ProfileModal({
     const cvHtml = `
       <html dir="rtl"><head><title>CV – ${formData.name}</title>
       <style>
-        @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;900&display=swap');
         * { box-sizing: border-box; margin: 0; padding: 0; }
-        body { font-family: 'Noto Kufi Arabic Variable', sans-serif; color: #1e293b; line-height: 1.7; padding: 50px; max-width: 820px; margin: auto; background: #fff; }
+        body { font-family: 'Cairo', 'Segoe UI', Tahoma, Arial, sans-serif; color: #1e293b; line-height: 1.7; padding: 50px; max-width: 820px; margin: auto; background: #fff; }
         .header { text-align: center; margin-bottom: 40px; border-bottom: 3px solid #0a66c2; padding-bottom: 24px; }
         .name { font-size: 34px; font-weight: 900; color: #0a66c2; }
         .meta { font-size: 12px; color: #64748b; margin-top: 6px; }

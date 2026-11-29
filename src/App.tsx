@@ -19,7 +19,7 @@ import { supabase } from './lib/supabase';
 import { Post, Job, AppUser } from './types';
 import { SkeletonPostCard } from './components/ui';
 import { 
-  ToastContainer, ProfileModal, PostTransmissionCard, AuthView, RoleSelectionView,
+  ToastContainer, ProfileModal, PostTransmissionCard, AuthView,
   PostBox, NewsCarousel, SearchView, ApplyJobModal, QuickShareJobModal, RelocateModal,
   OnboardingModal, useOnboarding, CallingOverlay, PostNewsCard, PostDetailModal,
   EmailVerificationScreen, DetailFeedPage, EditPostModal
@@ -82,7 +82,7 @@ const TabSkeleton = () => (
 
 function App() {
   const {
-    user, appUser, loading, needsRole, authLoading, authMode, setAuthMode,
+    user, appUser, loading, authLoading, authMode, setAuthMode,
     pendingEmailVerification, setPendingEmailVerification,
     posts, setPosts, hasMorePosts, isLoadingMorePosts, loadMorePosts, jobs, setJobs, allUsers, connections, notifications, messages, reports,
     activeTab, setActiveTab, searchQuery, setSearchQuery,
@@ -92,7 +92,7 @@ function App() {
     selectedChat, setSelectedChat,
     selectedGroup, setSelectedGroup,
     addToast, handleGoogleLogin, handleEmailLogin, handleEmailSignUp, handlePhoneAuth, logout,
-    handleApplyJob, setAppUser, selectRole, handleSyncSignal, handleAcceptSync,
+    handleApplyJob, setAppUser, handleSyncSignal, handleAcceptSync,
     handleAcceptConnection, handleRejectConnection,
     handleLike, handleDislike, handleAddComment, handleEchoPost, handleDeletePost, handleDeleteJob, handleRelocateToUser, toggleProRank,
     setNotifications, readNotifIds, setReadNotifIds, setAllUsers, setMessages,
@@ -147,7 +147,6 @@ function App() {
   const [cvExperiences, setCvExperiences] = useState<any[]>([]);
   const [cvFileObj, setCvFileObj] = useState<File | null>(null);
   const [applySuccess, setApplySuccess] = useState(false);
-  const [isSelectingRole, setIsSelectingRole] = useState(false);
   const [editingFeedJob, setEditingFeedJob] = useState<Job | null>(null);
   const [editingFeedPost, setEditingFeedPost] = useState<Post | null>(null);
   const [isRefreshingFeed, setIsRefreshingFeed] = useState(false);
@@ -834,7 +833,7 @@ function App() {
     (g.description || '').toLowerCase().includes(searchQuery.toLowerCase())
   );
 
-  if (loading || (user && !appUser && !needsRole)) return (
+  if (loading || (user && !appUser && !isGuestMode)) return (
     <div className="min-h-screen bg-[#f0f4f8] dark:bg-[#090d16] flex flex-col items-center justify-center relative overflow-hidden" dir="rtl">
       <IcyBackground />
       <div className="z-10 flex flex-col items-center">
@@ -886,10 +885,6 @@ function App() {
     );
   }
 
-  if ((needsRole || isSelectingRole) && !isGuestMode) {
-    return <RoleSelectionView selectRole={selectRole} appUser={appUser} />;
-  }
-
   // 🚫 Banned user screen
   if (appUser && appUser.isActive === false) {
     return (
@@ -939,7 +934,7 @@ function App() {
           notifications={notifications} appUser={appUser}
           setSelectedProfile={setSelectedProfile} setIsEditingProfile={setIsEditingProfile}
           toggleProRank={toggleProRank} setShowAdmin={setShowAdmin}
-          setIsSelectingRole={setIsSelectingRole} logout={logout}
+          logout={logout}
           theme={theme} toggleTheme={toggleTheme}
         />
       )}
