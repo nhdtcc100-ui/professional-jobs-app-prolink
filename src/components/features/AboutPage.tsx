@@ -310,12 +310,16 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onBack, appUser, initialTa
      RENDER
   ═══════════════════════════════════════════════════════════ */
   return (
-    <div className="max-w-4xl mx-auto px-4 py-6 space-y-6 min-h-screen" dir="rtl">
+    <div
+      className="w-full max-w-5xl mx-auto px-[clamp(0.75rem,3vw,1.5rem)] py-[clamp(0.75rem,2.5vw,1.75rem)] space-y-[clamp(1rem,2.5vw,1.5rem)]"
+      style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + var(--bottomnav-h, 88px) + 1rem)' }}
+      dir="rtl"
+    >
 
       {/* ── Top Header / Hero Banner ── */}
       {supportOnly ? (
-        <div className="relative overflow-hidden rounded-[2.5rem] bg-gradient-to-br from-emerald-600 via-teal-700 to-slate-900 p-6 md:p-8 text-white shadow-xl">
-          <div className="flex items-center justify-between mb-4">
+        <div className="relative overflow-hidden rounded-[clamp(1.5rem,3.5vw,2.5rem)] bg-gradient-to-br from-emerald-600 via-teal-700 to-slate-900 p-[clamp(1.125rem,3.5vw,2rem)] text-white shadow-xl">
+          <div className="flex items-center justify-between mb-4 gap-2 flex-wrap">
             <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/15 backdrop-blur-md border border-white/20 text-xs font-black text-white">
               <HeadphonesIcon size={14} className="text-emerald-300" />
               قسم الدعم الفني
@@ -330,19 +334,19 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onBack, appUser, initialTa
               </button>
             )}
           </div>
-          <h1 className="text-2xl md:text-4xl font-black tracking-tight leading-tight text-white mb-2">
+          <h1 className="text-[clamp(1.25rem,4vw,2.25rem)] font-black tracking-tight leading-tight text-white mb-2">
             مركز المساعدة والدعم المباشر 🎧
           </h1>
-          <p className="text-xs md:text-sm font-medium text-emerald-100/90 max-w-xl leading-relaxed">
+          <p className="text-[clamp(0.75rem,2.2vw,0.9375rem)] font-medium text-emerald-100/90 max-w-xl leading-relaxed">
             فريق الدعم الفني متاح للإجابة على استفساراتكم وحل مشكلات التوظيف والمراسلة مباشرة عبر الشات الفوري أو واتساب وتيليجرام.
           </p>
         </div>
       ) : (
-        <div className="relative p-8 md:p-12 rounded-[2.5rem] bg-gradient-to-br from-blue-600 via-indigo-700 to-purple-800 overflow-hidden border-0 shadow-2xl">
+        <div className="relative p-[clamp(1.25rem,4vw,3rem)] rounded-[clamp(1.5rem,3.5vw,2.5rem)] bg-gradient-to-br from-blue-600 via-indigo-700 to-purple-800 overflow-hidden border-0 shadow-2xl">
           <div className="absolute -left-12 -bottom-12 w-64 h-64 bg-white/10 rounded-full blur-3xl pointer-events-none" />
           <div className="absolute right-1/4 -top-12 w-48 h-48 bg-blue-400/20 rounded-full blur-2xl pointer-events-none" />
-          <div className="relative z-10 space-y-4">
-            <div className="flex items-center justify-between">
+          <div className="relative z-10 space-y-[clamp(0.75rem,2vw,1rem)]">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/15 backdrop-blur-md border border-white/20 text-xs font-black text-white">
                 <Sparkles size={14} className="text-amber-300 animate-pulse" />
                 منصة عمل أولاً
@@ -357,13 +361,13 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onBack, appUser, initialTa
                 </button>
               )}
             </div>
-            <h1 className="text-3xl md:text-5xl font-black tracking-tight leading-tight text-white">
+            <h1 className="text-[clamp(1.35rem,4.5vw,2.85rem)] font-black tracking-tight leading-tight text-white">
               منصة عمل أولاً — التوظيف الذكي
             </h1>
-            <p className="text-sm md:text-base font-medium text-blue-100/90 max-w-2xl leading-relaxed">
+            <p className="text-[clamp(0.8125rem,2.2vw,1rem)] font-medium text-blue-100/90 max-w-2xl leading-relaxed">
               المنصة الذكية الأولى للربط المباشر بين أصحاب العمل والباحثين عن الفرص عبر تقنيات المطابقة الدقيقة وتجارب التواصل اللحظي.
             </p>
-            <div className="pt-4 flex flex-wrap gap-4 text-xs font-bold text-blue-100">
+            <div className="pt-2 sm:pt-4 flex flex-wrap gap-3 sm:gap-4 text-[clamp(0.6875rem,1.9vw,0.8125rem)] font-bold text-blue-100">
               <span className="flex items-center gap-1.5"><Globe2 size={15} /> تغطية شاملة للمحافظات</span>
               <span className="flex items-center gap-1.5"><ShieldCheck size={15} /> توثيق الحسابات والأدوار</span>
               <span className="flex items-center gap-1.5"><Zap size={15} /> بحث بالرادار الدائري</span>
@@ -374,20 +378,19 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onBack, appUser, initialTa
 
       {/* ── Tab Bar (Hidden in direct Support mode) ────────────────────────────────────────── */}
       {!supportOnly && (
-        <div className="flex gap-1 p-1.5 bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm">
+        <div className="flex gap-1.5 p-1.5 bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm overflow-x-auto no-scrollbar">
           {TABS.map((t) => (
             <button
               key={t.id}
               onClick={() => setActiveTab(t.id)}
-              className={`flex items-center justify-center gap-1.5 px-2 py-2.5 rounded-xl text-[11px] font-black transition-all flex-1 min-w-0 ${
+              className={`flex items-center justify-center gap-1.5 px-[clamp(0.625rem,2vw,1rem)] py-2.5 rounded-xl text-[clamp(0.6875rem,2vw,0.75rem)] font-black transition-all flex-1 min-w-fit whitespace-nowrap cursor-pointer ${
                 activeTab === t.id
                   ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20'
                   : 'text-slate-500 dark:text-slate-400 hover:text-blue-600 hover:bg-slate-50 dark:hover:bg-slate-700'
               }`}
             >
               <t.icon size={15} className="shrink-0" />
-              {/* Label: visible on md+, hidden on mobile (icon-only) */}
-              <span className="hidden md:block truncate">{t.label}</span>
+              <span className="truncate">{t.label}</span>
             </button>
           ))}
         </div>
@@ -407,11 +410,11 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onBack, appUser, initialTa
           {/* ══ OVERVIEW ══ */}
           {activeTab === 'overview' && (
             <div className="space-y-5">
-              <div className="bg-white dark:bg-slate-800 rounded-[2rem] p-8 space-y-4 border border-slate-100 dark:border-slate-700 shadow-sm">
-                <h3 className="text-lg font-black text-slate-800 dark:text-white flex items-center gap-2">
+              <div className="bg-white dark:bg-slate-800 rounded-[clamp(1.25rem,3vw,2rem)] p-[clamp(1rem,3.2vw,2rem)] space-y-4 border border-slate-100 dark:border-slate-700 shadow-sm">
+                <h3 className="text-[clamp(1rem,2.6vw,1.15rem)] font-black text-slate-800 dark:text-white flex items-center gap-2">
                   رؤيتنا ورسالتنا
                 </h3>
-                <p className="text-sm font-medium text-slate-600 dark:text-slate-300 leading-relaxed">
+                <p className="text-[clamp(0.8125rem,2.1vw,0.875rem)] font-medium text-slate-600 dark:text-slate-300 leading-relaxed">
                   نهدف في منصة عمل إلى تمكين المحترفين في العراق والوطن العربي من الوصول الشفاف والسريع للفرص الوظيفية التي تناسب مهاراتهم الفعلية، وتوفير أدوات توظيف متقدمة لأصحاب العمل تعتمد على رادار الموقع والمسمى الوظيفي.
                 </p>
               </div>
@@ -423,8 +426,8 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onBack, appUser, initialTa
                   { num: '02', color: 'indigo',  title: 'نظام متابعة المتقدمين', body: 'لوحة تحكم كاملة لإدارة المتقدمين وفرز السير الذاتية بضغطة زر.' },
                   { num: '03', color: 'purple',  title: 'مراسلة آمنة',           body: 'تواصل مهني مباشر بدون الحاجة لمشاركة الأرقام الشخصية.' },
                 ].map(c => (
-                  <div key={c.num} className="bg-white dark:bg-slate-800 rounded-[2rem] p-6 space-y-3 border border-slate-100 dark:border-slate-700 shadow-sm">
-                    <div className={`w-12 h-12 rounded-2xl bg-${c.color}-100 dark:bg-${c.color}-900/30 text-${c.color}-600 dark:text-${c.color}-400 flex items-center justify-center font-black text-lg`}>
+                  <div key={c.num} className="bg-white dark:bg-slate-800 rounded-[clamp(1.25rem,3vw,2rem)] p-[clamp(1rem,2.8vw,1.5rem)] space-y-3 border border-slate-100 dark:border-slate-700 shadow-sm">
+                    <div className={`w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-${c.color}-100 dark:bg-${c.color}-900/30 text-${c.color}-600 dark:text-${c.color}-400 flex items-center justify-center font-black text-base sm:text-lg`}>
                       {c.num}
                     </div>
                     <h4 className="font-black text-slate-800 dark:text-white text-sm">{c.title}</h4>
@@ -437,7 +440,7 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onBack, appUser, initialTa
 
           {/* ══ TERMS ══ */}
           {activeTab === 'terms' && (
-            <div className="bg-white dark:bg-slate-800 rounded-[2rem] p-8 space-y-5 border border-slate-100 dark:border-slate-700 shadow-sm">
+            <div className="bg-white dark:bg-slate-800 rounded-[clamp(1.25rem,3vw,2rem)] p-[clamp(1rem,3.2vw,2rem)] space-y-5 border border-slate-100 dark:border-slate-700 shadow-sm">
               <h3 className="text-lg font-black text-slate-800 dark:text-white mb-4">شروط وأحكام الاستخدام</h3>
               <div className="space-y-5">
                 {[
@@ -630,7 +633,7 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onBack, appUser, initialTa
           )}
           {/* ══ PRIVACY ══ */}
           {activeTab === 'privacy' && (
-            <div className="bg-white dark:bg-slate-800 rounded-[2rem] p-8 space-y-5 border border-slate-100 dark:border-slate-700 shadow-sm">
+            <div className="bg-white dark:bg-slate-800 rounded-[clamp(1.25rem,3vw,2rem)] p-[clamp(1rem,3.2vw,2rem)] space-y-5 border border-slate-100 dark:border-slate-700 shadow-sm">
               <h3 className="text-lg font-black text-slate-800 dark:text-white mb-4">سياسة حماية الخصوصية</h3>
               <div className="space-y-5">
                 {[
@@ -652,7 +655,7 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onBack, appUser, initialTa
           {activeTab === 'support' && (
             <div className="space-y-4">
               {/* Header */}
-              <div className="bg-white dark:bg-slate-800 rounded-[2rem] p-6 border border-slate-100 dark:border-slate-700 shadow-sm">
+              <div className="bg-white dark:bg-slate-800 rounded-[clamp(1.25rem,3vw,2rem)] p-[clamp(1rem,3vw,1.5rem)] border border-slate-100 dark:border-slate-700 shadow-sm">
                 <div className="flex items-center gap-3 mb-2">
                   <div className="w-12 h-12 rounded-2xl bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
                     <HeadphonesIcon size={22} />
@@ -693,7 +696,10 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onBack, appUser, initialTa
 
               {/* Chat window — admin-only until opened by admin */}
               {canUseSupportChat && (
-              <div className="bg-white dark:bg-slate-800 rounded-[2rem] border border-slate-100 dark:border-slate-700 shadow-sm flex flex-col overflow-hidden" style={{ minHeight: '380px', maxHeight: '60vh' }}>
+              <div
+                className="bg-white dark:bg-slate-800 rounded-[clamp(1.25rem,3vw,2rem)] border border-slate-100 dark:border-slate-700 shadow-sm flex flex-col overflow-hidden"
+                style={{ minHeight: 'clamp(16rem, 42dvh, 26rem)', maxHeight: 'clamp(22rem, 58dvh, 38rem)' }}
+              >
                 {/* Messages area */}
                 <div className="flex-1 overflow-y-auto p-5 space-y-3">
                   {chatLoading ? (

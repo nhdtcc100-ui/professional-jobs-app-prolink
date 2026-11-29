@@ -250,7 +250,7 @@ export const DetailFeedPage: React.FC<DetailFeedPageProps> = ({
     }),
   };
 
-  return (
+  const portalContent = (
     <motion.div
       initial={{ opacity: 0, x: -36, scale: 0.98 }}
       animate={{ opacity: 1, x: 0, scale: 1 }}
@@ -260,7 +260,7 @@ export const DetailFeedPage: React.FC<DetailFeedPageProps> = ({
         opacity: { duration: 0.16 },
         scale: { duration: 0.16 },
       }}
-      className="fixed inset-0 h-[100dvh] max-h-[100dvh] z-[220] bg-slate-100/95 dark:bg-slate-950 text-slate-800 dark:text-white flex flex-col overflow-hidden will-change-transform transform-gpu"
+      className="fixed inset-0 h-[100dvh] max-h-[100dvh] z-[280] bg-slate-100/95 dark:bg-slate-950 text-slate-800 dark:text-white flex flex-col overflow-hidden will-change-transform transform-gpu"
       dir="rtl"
     >
       {/* ── Main Viewport: Ultra-Smooth GPU-Accelerated Viewport ── */}
@@ -992,4 +992,6 @@ export const DetailFeedPage: React.FC<DetailFeedPageProps> = ({
       </div>
     </motion.div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(portalContent, document.body) : portalContent;
 };

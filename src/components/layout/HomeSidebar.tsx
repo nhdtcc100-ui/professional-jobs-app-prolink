@@ -69,7 +69,7 @@ export const HomeSidebar: React.FC<HomeSidebarProps> = ({ appUser, setSelectedPr
   };
 
   return (
-    <div className="lg:col-span-3 space-y-6 hidden md:block">
+    <div className="lg:col-span-3 space-y-6 hidden lg:block">
       {/* ── Services Market Card (Opens inside Home feed) ── */}
       <GlassCard className="rounded-[2.5rem] border-none shadow-[0_15px_40px_rgba(10,102,194,0.08)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.3)] overflow-hidden bg-white/70 dark:bg-slate-900/40 backdrop-blur-xl border border-white/20 dark:border-slate-800/50 group">
         <div className="p-6 space-y-4">

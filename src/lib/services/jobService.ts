@@ -415,19 +415,48 @@ export const jobService = {
                 const res: any = await withTimeout((supabase.from('job_applications') as any).insert([fullPayload]).select(), 10000, 'apply.insert1');
                 if (!res.error) return { data: res.data, error: null };
 
-                // If error is duplicate application, try update immediately
+                // If error is duplicate application, try update immediately (preserving applicant_data)
                 if (res.error?.code === '23505') {
-                  const resUp: any = await (supabase.from('job_applications') as any)
-                    .update({ cover_letter: coverLetterText, cv_url: cvUrlText, status: 'pending' })
+                  let resUp: any = await (supabase.from('job_applications') as any)
+                    .update({
+                      cover_letter: coverLetterText,
+                      cv_url: cvUrlText,
+                      experience: fullPayload.experience,
+                      education: fullPayload.education,
+                      skills: fullPayload.skills,
+                      applicant_data: fullPayload.applicant_data,
+                      status: 'pending'
+                    })
                     .eq('applicant_id', applicantId)
                     .eq('job_id', data.jobId)
                     .select();
+                  if (resUp.error) {
+                    resUp = await (supabase.from('job_applications') as any)
+                      .update({ cover_letter: coverLetterText, cv_url: cvUrlText, applicant_data: fullPayload.applicant_data, status: 'pending' })
+                      .eq('applicant_id', applicantId)
+                      .eq('job_id', data.jobId)
+                      .select();
+                  }
                   if (!resUp.error) return { data: resUp.data, error: null, isUpdated: true };
                 }
 
-                console.warn("⚠️ [applyToJob] Full payload insert returned error, attempting standard fallback:", res.error);
+                console.warn("⚠️ [applyToJob] Full payload insert returned error, attempting core+applicant_data fallback:", res.error);
                 
-                // 2. Fallback level 1: Standard columns without extended schema
+                // 2a. Fallback level 1a: Core columns + applicant_data
+                const coreWithDataPayload = {
+                  id: freshId,
+                  applicant_id: applicantId,
+                  employer_id: employerId,
+                  job_id: data.jobId,
+                  cover_letter: coverLetterText,
+                  cv_url: cvUrlText,
+                  applicant_data: fullPayload.applicant_data,
+                  status: 'pending'
+                };
+                const res1a: any = await withTimeout((supabase.from('job_applications') as any).insert([coreWithDataPayload]).select(), 10000, 'apply.insert1a');
+                if (!res1a.error) return { data: res1a.data, error: null };
+
+                // 2b. Fallback level 1b: Standard columns without extended schema
                 const standardPayload = {
                   id: freshId,
                   applicant_id: applicantId,
@@ -477,6 +506,103 @@ export const jobService = {
       console.error("❌ [applyToJob] Outer catch error:", e);
       return { data: null, error: e };
     }
+    });
+  },
+
+  async updateApplication(
+    applicationId: string,
+    applicantId: string,
+    data: {
+      coverLetter?: string;
+      cvUrl?: string;
+      experience?: string;
+      education?: string;
+      skills?: string[];
+      applicantData?: Record<string, any>;
+    }
+  ) {
+    return withSessionRecovery(async () => {
+      const coverLetterText = sanitizeInput(data.coverLetter || '', 3000);
+      const experienceText = sanitizeInput(data.experience || '', 3000);
+      const educationText = sanitizeInput(data.education || '', 2000);
+      const skillsList = Array.isArray(data.skills) ? data.skills.slice(0, 50) : [];
+      const cvUrlText = data.cvUrl || '';
+      const applicantData = data.applicantData || {};
+
+      const applyFilter = (q: any) =>
+        applicantId ? q.eq('applicant_id', applicantId) : q;
+
+      // 1. Full payload update (extended columns + applicant_data JSON)
+      const fullPayload: any = {
+        cover_letter: coverLetterText,
+        cv_url: cvUrlText,
+        experience: experienceText,
+        education: educationText,
+        skills: skillsList,
+        applicant_data: applicantData,
+      };
+
+      let res: any = await withTimeout(
+        applyFilter((supabase.from('job_applications') as any).update(fullPayload).eq('id', applicationId)).select(),
+        10000,
+        'updateApp.full'
+      );
+
+      // 2. Fallback 1: Preserve applicant_data + core columns (handles DBs missing top-level experience/education/skills)
+      if (res.error) {
+        console.warn('[jobService.updateApplication] Full update failed, retrying core + applicant_data:', res.error);
+        res = await withTimeout(
+          applyFilter(
+            (supabase.from('job_applications') as any)
+              .update({
+                cover_letter: coverLetterText,
+                cv_url: cvUrlText,
+                applicant_data: applicantData,
+              })
+              .eq('id', applicationId)
+          ).select(),
+          10000,
+          'updateApp.corePlusData'
+        );
+      }
+
+      // 3. Fallback 2: Direct by id (in case RLS allows via id/session or applicant_id differs)
+      if (!res.error && (!res.data || res.data.length === 0) && applicantId) {
+        console.warn('[jobService.updateApplication] 0 rows with applicant_id filter, retrying by id...');
+        let directRes: any = await withTimeout(
+          (supabase.from('job_applications') as any).update(fullPayload).eq('id', applicationId).select(),
+          10000,
+          'updateApp.directFull'
+        );
+        if (directRes.error) {
+          directRes = await withTimeout(
+            (supabase.from('job_applications') as any)
+              .update({ cover_letter: coverLetterText, cv_url: cvUrlText, applicant_data: applicantData })
+              .eq('id', applicationId)
+              .select(),
+            10000,
+            'updateApp.directCore'
+          );
+        }
+        if (!directRes.error && directRes.data && directRes.data.length > 0) {
+          res = directRes;
+        }
+      }
+
+      // 4. Last resort fallback (no applicant_data column)
+      if (res.error) {
+        console.warn('[jobService.updateApplication] Core + applicant_data failed, retrying minimal columns:', res.error);
+        res = await withTimeout(
+          (supabase.from('job_applications') as any)
+            .update({ cover_letter: coverLetterText, cv_url: cvUrlText })
+            .eq('id', applicationId)
+            .select(),
+          10000,
+          'updateApp.minimal'
+        );
+      }
+
+      return res;
     });
   },
 

@@ -1099,11 +1099,11 @@ export function ModernProfileView({
   };
 
   // ─── Shared Styles — using app brand blue #0a66c2 ────────────────────────────
-  const cardClass = 'bg-white dark:bg-slate-900 rounded-[32px] sm:rounded-[36px] border border-slate-100 dark:border-slate-800 overflow-hidden shadow-[0_8px_36px_rgba(10,102,194,0.1)] dark:shadow-[0_12px_50px_rgba(0,0,0,0.65)]';
-  const inputCard = 'relative rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/70 px-6 py-4.5 sm:py-5 focus-within:border-[#0a66c2] focus-within:ring-2 focus-within:ring-[#0a66c2]/20 transition-all duration-200';
+  const cardClass = 'bg-white dark:bg-slate-900 rounded-[clamp(1.35rem,3.2vw,2.25rem)] border border-slate-100 dark:border-slate-800 overflow-hidden shadow-[0_8px_36px_rgba(10,102,194,0.1)] dark:shadow-[0_12px_50px_rgba(0,0,0,0.65)]';
+  const inputCard = 'relative rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/70 px-[clamp(0.95rem,3vw,1.5rem)] py-[clamp(0.85rem,2.2vw,1.25rem)] focus-within:border-[#0a66c2] focus-within:ring-2 focus-within:ring-[#0a66c2]/20 transition-all duration-200';
   const floatLabel = 'absolute -top-2.5 right-4 bg-white dark:bg-slate-900 px-2.5 text-xs sm:text-[13px] font-bold text-slate-400';
-  const saveBtn = 'w-full py-5 sm:py-5.5 rounded-2xl sm:rounded-full bg-gradient-to-l from-[#0a66c2] to-[#004182] hover:from-[#004182] hover:to-[#0a66c2] text-white font-black text-base sm:text-lg transition-all shadow-xl shadow-[#0a66c2]/30 dark:shadow-[#0a66c2]/20 active:scale-[0.98] flex items-center justify-between px-7 sm:px-9 cursor-pointer disabled:opacity-60';
-  const iconBadge = 'w-14 h-14 rounded-2xl bg-gradient-to-br from-[#0a66c2] to-[#004182] flex items-center justify-center text-white shadow-lg shadow-[#0a66c2]/30 shrink-0';
+  const saveBtn = 'w-full py-[clamp(0.9rem,2.5vw,1.3rem)] rounded-2xl sm:rounded-full bg-gradient-to-l from-[#0a66c2] to-[#004182] hover:from-[#004182] hover:to-[#0a66c2] text-white font-black text-[clamp(0.875rem,2.2vw,1.125rem)] transition-all shadow-xl shadow-[#0a66c2]/30 dark:shadow-[#0a66c2]/20 active:scale-[0.98] flex items-center justify-between px-[clamp(1.15rem,3.5vw,2.25rem)] cursor-pointer disabled:opacity-60';
+  const iconBadge = 'w-[clamp(2.75rem,6vw,3.5rem)] h-[clamp(2.75rem,6vw,3.5rem)] rounded-2xl bg-gradient-to-br from-[#0a66c2] to-[#004182] flex items-center justify-center text-white shadow-lg shadow-[#0a66c2]/30 shrink-0';
 
   if (showCVBuilder) {
     return (
@@ -1118,7 +1118,11 @@ export function ModernProfileView({
   }
 
   return (
-    <div className="w-full max-w-4xl lg:max-w-5xl mx-auto space-y-7 pb-28 pt-2 md:pt-6 px-3 sm:px-6" dir="rtl">
+    <div
+      className="w-full max-w-5xl mx-auto space-y-[clamp(1rem,2.6vw,1.75rem)] pt-[clamp(0.5rem,2vw,1.5rem)] px-[clamp(0.65rem,2.8vw,1.5rem)]"
+      style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + var(--bottomnav-h, 88px) + 1rem)' }}
+      dir="rtl"
+    >
 
       {/* Return to Job Details Banner (shown when arriving from a job detail view) */}
       {returnToJob && (
@@ -1227,7 +1231,7 @@ export function ModernProfileView({
       >
         {/* ── Cover Photo Banner ──────────────────────────────────────────────── */}
         <div
-          className="relative h-56 sm:h-64 w-full overflow-hidden group"
+          className="relative h-[clamp(9.5rem,28vw,16.5rem)] w-full overflow-hidden group"
           style={{ background: 'linear-gradient(135deg, #0a66c2 0%, #004182 60%, #001e3c 100%)' }}
         >
           <img
@@ -1274,12 +1278,12 @@ export function ModernProfileView({
         </div>
 
         {/* ── Avatar + Card Content ──────────────────────────────────────────── */}
-        <div className="px-6 sm:px-9 pb-8 pt-0 space-y-6">
-          {/* صف الأفاتار فقط — يرتفع فوق الغلاف بـ -mt-14 sm:-mt-18 */}
-          <div className="flex items-end justify-between -mt-14 sm:-mt-18">
+        <div className="px-[clamp(1rem,3.5vw,2.25rem)] pb-[clamp(1.25rem,3vw,2rem)] pt-0 space-y-[clamp(1rem,2.5vw,1.5rem)]">
+          {/* صف الأفاتار فقط — يرتفع فوق الغلاف بتناسب سلس */}
+          <div className="flex items-end justify-between -mt-[clamp(2.75rem,7vw,4.5rem)]">
             {/* Avatar */}
             <div className="relative group">
-              <div className="w-28 h-28 sm:w-36 sm:h-36 rounded-[28px] sm:rounded-[32px] overflow-hidden bg-slate-100 dark:bg-slate-800 ring-4 sm:ring-6 ring-white dark:ring-slate-900 shadow-2xl shadow-[#0a66c2]/25">
+              <div className="w-[clamp(5.25rem,14vw,9rem)] h-[clamp(5.25rem,14vw,9rem)] rounded-[clamp(1.25rem,3vw,2rem)] overflow-hidden bg-slate-100 dark:bg-slate-800 ring-4 sm:ring-6 ring-white dark:ring-slate-900 shadow-2xl shadow-[#0a66c2]/25">
                 <motion.img
                   src={avatar}
                   alt={name}

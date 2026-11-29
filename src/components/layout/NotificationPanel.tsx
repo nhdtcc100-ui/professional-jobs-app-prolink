@@ -12,6 +12,7 @@ import { AppNotification, AppUser } from '../../types';
 import { useAppContext } from '../../contexts/AppContext';
 import { profileService } from '../../lib/services/profileService';
 import { safeTimeAgo } from '../../lib/utils/formatDate';
+import { cleanNotificationSenderName, resolveNotificationSenderId } from '../../lib/utils/notifications';
 
 interface NotificationPanelProps {
   notifications: AppNotification[];
@@ -165,18 +166,55 @@ interface ItemRowProps {
 // ── Smart Notification Formatter (يحلل الإشعار ويصنع نصوصاً واضحة واحترافية) ────
 function getNotificationDisplay(n: AppNotification, sender: AppUser | null) {
   const isRole = n.type?.startsWith('role_');
-  const isJobNotif = n.type?.startsWith('application_') || n.type === 'job_application';
+  const isApplicantToEmployer = n.type === 'job_application' || n.type === 'application_updated';
+  const isEmployerToSeeker =
+    n.type === 'application_approved' ||
+    n.type === 'application_rejected' ||
+    n.type === 'application_pending';
+  const data: any = (n as any).data || {};
 
-  // 1. استخراج اسم صاحب العمل / الحساب الحقيقي بدقة تامة (عدم استخدام كلمة "صاحب العمل" كاسم مطلقاً)
-  const employerAccountName = (n as any).data?.employer_name || (n as any).data?.company;
-  const rawSender = (employerAccountName && employerAccountName !== 'صاحب العمل' && employerAccountName !== 'جهة التوظيف' ? employerAccountName : null)
-    || (sender?.name && sender.name !== 'مستخدم' && sender.name !== 'ProLink' && sender.name !== 'صاحب العمل' ? (sender.companyName && sender.companyName !== sender.name ? `${sender.name} (${sender.companyName})` : sender.name) : null)
-    || (sender?.companyName && sender.companyName !== 'صاحب العمل' ? sender.companyName : null)
-    || (n.fromName && n.fromName !== 'مستخدم' && n.fromName !== 'ProLink' && n.fromName !== 'مستخدم محادثة' && n.fromName !== 'صاحب العمل' ? n.fromName : null);
+  const profileDisplayName = cleanNotificationSenderName(sender?.name) || cleanNotificationSenderName((sender as any)?.full_name);
+  const companyDisplayName = cleanNotificationSenderName(sender?.companyName || (sender as any)?.company_name);
+  const resolvedProfileLabel = profileDisplayName
+    ? (companyDisplayName && companyDisplayName !== profileDisplayName && isEmployerToSeeker
+        ? `${profileDisplayName} (${companyDisplayName})`
+        : profileDisplayName)
+    : companyDisplayName;
 
-  const senderName = rawSender || (isJobNotif ? (sender?.name || 'حساب التوظيف') : (isRole ? 'إدارة ProLink' : 'مستخدم في المنصة'));
+  const storedName =
+    cleanNotificationSenderName(n.fromName) ||
+    cleanNotificationSenderName((n as any).actor_name) ||
+    cleanNotificationSenderName((n as any).sender_name);
 
-  const senderAvatar = sender?.avatar || n.fromAvatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(senderName)}&background=0284c7&color=fff`;
+  let rawSender: string | null = null;
+  if (isApplicantToEmployer) {
+    // في إشعارات المتقدمين لصاحب العمل، المرسل هو المتقدم نفسه وليس اسم الشركة
+    rawSender =
+      resolvedProfileLabel ||
+      cleanNotificationSenderName(data.applicant_name) ||
+      storedName;
+  } else if (isEmployerToSeeker) {
+    // في إشعارات حالة الطلب، المرسل هو صاحب العمل أو جهة التوظيف
+    rawSender =
+      cleanNotificationSenderName(data.employer_name) ||
+      resolvedProfileLabel ||
+      cleanNotificationSenderName(data.company) ||
+      cleanNotificationSenderName(data.company_name) ||
+      storedName;
+  } else {
+    rawSender =
+      resolvedProfileLabel ||
+      storedName ||
+      cleanNotificationSenderName(data.sender_name);
+  }
+
+  const senderName = rawSender || (
+    isApplicantToEmployer ? 'متقدم للوظيفة' :
+    isEmployerToSeeker ? 'جهة التوظيف' :
+    isRole ? 'إدارة ProLink' : 'عضو في المنصة'
+  );
+
+  const senderAvatar = sender?.avatar || (sender as any)?.avatar_url || n.fromAvatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(senderName)}&background=0284c7&color=fff`;
   const senderTitle = sender?.title || sender?.displayTitle || (sender as any)?.job_title || '';
 
   let headline = n.title || '';
@@ -431,7 +469,7 @@ const NotificationItemRow: React.FC<ItemRowProps> = ({
           <img 
             src={senderAvatar} 
             alt={senderName} 
-            className="w-11 h-11 rounded-2xl object-cover border border-slate-200 dark:border-slate-700 shadow-sm"
+            className="w-[clamp(2.25rem,5.5vw,2.75rem)] h-[clamp(2.25rem,5.5vw,2.75rem)] rounded-2xl object-cover border border-slate-200 dark:border-slate-700 shadow-sm"
             onError={(e) => {
               (e.currentTarget as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${encodeURIComponent(senderName)}&background=0284c7&color=fff`;
             }}
@@ -590,6 +628,52 @@ export const NotificationPanel: React.FC<NotificationPanelProps> = ({
 }) => {
   const [filter, setFilter] = useState<'all' | 'unread' | 'connections' | 'jobs_social'>('all');
   const { markNotificationAsRead, deleteReadNotifications, deleteAllNotifications, allUsers = [], setSelectedProfile, setSelectedChat } = useAppContext();
+  const [resolvedSenders, setResolvedSenders] = useState<Record<string, AppUser>>({});
+
+  // 🔍 جلب أسماء وصور مرسلي الإشعارات الغائبين عن الذاكرة المحلية من جدول profiles مباشرة
+  useEffect(() => {
+    const knownIds = new Set(allUsers.map(u => u.id));
+    const missingIds = Array.from(new Set(
+      notifications
+        .map(n => resolveNotificationSenderId(n))
+        .filter(id => id && !knownIds.has(id) && !resolvedSenders[id])
+    ));
+    if (missingIds.length === 0) return;
+
+    let active = true;
+    (async () => {
+      try {
+        const { data } = await (supabase as any)
+          .from('profiles')
+          .select('id, name, full_name, avatar_url, company_name, title, bio, role')
+          .in('id', missingIds);
+        if (!active || !Array.isArray(data) || data.length === 0) return;
+        setResolvedSenders(prev => {
+          const next = { ...prev };
+          data.forEach((p: any) => {
+            if (!p?.id) return;
+            next[p.id] = {
+              ...p,
+              id: p.id,
+              name: p.name || p.full_name || 'مستخدم',
+              avatar: p.avatar_url || '',
+              companyName: p.company_name || '',
+              title: p.title || '',
+              role: p.role || 'seeker',
+            } as any;
+          });
+          return next;
+        });
+      } catch (_) {}
+    })();
+    return () => { active = false; };
+  }, [notifications, allUsers]);
+
+  const findNotificationSender = (n: AppNotification): AppUser | null => {
+    const senderId = resolveNotificationSenderId(n);
+    if (!senderId) return null;
+    return allUsers.find(u => u.id === senderId) || resolvedSenders[senderId] || null;
+  };
 
   // 👁️ Track unread notifications viewed in the current open session
   const seenThisSessionRef = useRef<Set<string>>(new Set());
@@ -709,7 +793,7 @@ export const NotificationPanel: React.FC<NotificationPanelProps> = ({
 
   const handleManualClick = async (n: AppNotification) => {
     await markNotificationAsRead(n.id);
-    const sender = allUsers.find(u => u.id === (n.fromId || (n as any).from_id));
+    const sender = findNotificationSender(n);
 
     if (n.type === 'follow_request') { 
       setActiveTab('network'); 
@@ -754,24 +838,34 @@ export const NotificationPanel: React.FC<NotificationPanelProps> = ({
         onClick={handleClosePanel} 
       />
       
-      {/* نافذة الإشعارات العائمة - مثبتة في أعلى مجال الرؤية الحالي بغض النظر عن صعود أو نزول السكرول */}
+      {/* نافذة الإشعارات العائمة — متناسبة حجمياً مع أبعاد الشاشة ومحجوزة بين الشريط العلوي والسفلي */}
       <motion.div
         initial={{ opacity: 0, y: -12, scale: 0.95 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={{ opacity: 0, y: -12, scale: 0.95 }}
         transition={{ type: 'spring', stiffness: 420, damping: 30 }}
-        className="fixed top-16 sm:top-[70px] left-3 sm:left-auto right-3 sm:right-6 md:right-10 z-[10000] w-auto sm:w-[420px] max-w-[calc(100vw-1.5rem)] pointer-events-auto shadow-2xl"
+        className="fixed left-3 right-3 sm:left-auto sm:right-6 md:right-10 z-[10000] pointer-events-auto shadow-2xl"
+        style={{
+          top: 'calc(env(safe-area-inset-top, 0px) + var(--topbar-h, 64px) + clamp(0.25rem, 1vh, 0.625rem))',
+          width: 'min(calc(100vw - 1.5rem), clamp(20rem, 42vw, 28rem))',
+          maxWidth: 'calc(100vw - 1.5rem)',
+        }}
       >
-        <div className="bg-white/98 dark:bg-slate-900/98 backdrop-blur-2xl rounded-[2rem] shadow-2xl border border-slate-200/90 dark:border-slate-800 overflow-hidden ring-1 ring-black/10 max-h-[calc(100dvh-5.5rem)] flex flex-col">
+        <div
+          className="bg-white/98 dark:bg-slate-900/98 backdrop-blur-2xl rounded-[1.5rem] sm:rounded-[2rem] shadow-2xl border border-slate-200/90 dark:border-slate-800 overflow-hidden ring-1 ring-black/10 flex flex-col"
+          style={{
+            maxHeight: 'calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - var(--topbar-h, 64px) - var(--bottomnav-h, 88px) - 1rem)',
+          }}
+        >
           
           {/* Header */}
-          <div className="px-5 pt-4 pb-3 flex items-center justify-between border-b border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50 shrink-0">
+          <div className="px-[clamp(0.875rem,3vw,1.25rem)] pt-[clamp(0.75rem,2.5vw,1rem)] pb-[clamp(0.625rem,2vw,0.75rem)] flex items-center justify-between border-b border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50 shrink-0">
             <div>
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center font-black">
                   <Bell size={16} />
                 </div>
-                <h4 className="font-black text-slate-800 dark:text-white text-base">مركز التنبيهات</h4>
+                <h4 className="font-black text-slate-800 dark:text-white text-[clamp(0.875rem,2.5vw,1rem)]">مركز التنبيهات</h4>
                 {unreadCount > 0 && (
                   <span className="flex items-center gap-1 px-2.5 py-0.5 bg-rose-500 text-white rounded-full text-[10px] font-black shadow-sm shadow-rose-500/30 animate-pulse">
                     <span className="w-1.5 h-1.5 rounded-full bg-white animate-ping" />
@@ -852,7 +946,7 @@ export const NotificationPanel: React.FC<NotificationPanelProps> = ({
           </div>
 
           {/* Notifications List with Seen-On-View Tracking */}
-          <div className="max-h-[min(480px,calc(100dvh-13.5rem))] overflow-y-auto custom-chat-scroll divide-y divide-slate-100/80 dark:divide-slate-800/60 flex-1">
+          <div className="flex-1 min-h-0 overflow-y-auto custom-chat-scroll divide-y divide-slate-100/80 dark:divide-slate-800/60">
             {filteredNotifs.length === 0 ? (
               <div className="py-16 text-center px-4 space-y-3">
                 <div className="w-16 h-16 bg-blue-50 dark:bg-slate-800 rounded-3xl flex items-center justify-center mx-auto text-blue-500 dark:text-blue-400 shadow-sm">
@@ -889,7 +983,7 @@ export const NotificationPanel: React.FC<NotificationPanelProps> = ({
                     <AnimatePresence>
                       {group.items.map((n, idx) => {
                         const isRead = n.read || readNotifIds.has(n.id);
-                        const sender = allUsers.find(u => u.id === (n.fromId || (n as any).from_id)) || null;
+                        const sender = findNotificationSender(n);
 
                         return (
                           <NotificationItemRow

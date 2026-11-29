@@ -10,6 +10,7 @@ import { platformSettingsService, PlatformPublicSettings } from '../lib/services
 import { getJobCategory, isJobActive } from '../lib/utils/jobCategoryUtils';
 import { mockDataService } from '../lib/services/mockDataService';
 import { resetStuckLocksAndQueues, ensureFreshSession } from '../lib/services/sessionRecovery';
+import { mapRawNotification } from '../lib/utils/notifications';
 
 interface AppContextType {
   // Auth State
@@ -1283,20 +1284,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           const oneHour = 60 * 60 * 1000;
 
           const mapped = (notifsRes.value.data as any[])
-            .map(n => ({
-              id: n.id,
-              userId: n.user_id,
-              type: n.type,
-              fromId: n.from_id,
-              fromName: n.from_name,
-              fromAvatar: n.from_avatar,
-              targetId: n.target_id,
-              read: n.read || readNotifSet.has(n.id),
-              title: n.title,
-              message: n.message,
-              data: n.data,  // ✅ employer_name and other payload fields
-              timestamp: { toDate: () => new Date(n.created_at) }
-            }))
+            .map(n => mapRawNotification(n, readNotifSet))
             .filter(n => {
               const readAt = notifTimestamps[n.id];
               if (readAt && (now - readAt) > oneHour) return false;
@@ -1947,6 +1935,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (url) cvUrl = url;
       }
       
+      const userWorks = (appUser as any).workExperiences || (appUser as any).work_experiences || (appUser as any).cv_data?.workExperiences || [];
+      const userSkills = appUser.skills || (appUser as any).cv_data?.skills || [];
+      const userExp = (appUser as any).experience || (appUser as any).cv_data?.experienceText || '';
+      const userEdu = (appUser as any).education || (appUser as any).cv_data?.educationText || '';
+      const userLangs = (appUser as any).languages || (appUser as any).cv_data?.languages || [];
+
       const applicantDataPayload = {
         name: appUser.name || (appUser as any).fullName || 'متقدم',
         avatar: appUser.avatar || '',
@@ -1958,30 +1952,61 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         email: appUser.email || '',
         cvUrl: cvUrl,
         cv_data: (appUser as any).cv_data || (appUser as any).cvData || null,
-        workExperiences: (appUser as any).workExperiences || (appUser as any).work_experiences || [],
-        languages: (appUser as any).languages || [],
+        skills: userSkills,
+        experience: userExp,
+        education: userEdu,
+        prevWorks: userWorks,
+        workExperiences: userWorks,
+        languages: userLangs,
       };
 
       const { data: applyData, error } = await jobService.applyToJob(appUser.id, job.employer_id || '', {
         jobId: job.id,
         coverLetter: text,
         cvUrl: cvUrl,
-        skills: appUser.skills || [],
+        skills: userSkills,
         applicantData: applicantDataPayload,
-        experience: (appUser as any).experience || '',
-        education: (appUser as any).education || ''
+        experience: userExp,
+        education: userEdu
       });
       if (error) throw error;
+
+      const insertedId = Array.isArray(applyData) ? (applyData[0] as any)?.id : (applyData as any)?.id;
+
+      if (job.employer_id && job.employer_id !== appUser.id) {
+        try {
+          await (supabase as any).from('notifications').insert({
+            user_id: job.employer_id,
+            from_id: appUser.id,
+            type: 'job_application',
+            target_id: job.id,
+            title: 'طلب توظيف جديد',
+            message: `تقدم ${appUser.name || 'مرشح'} لوظيفة ${job.title || 'شاغرة'}`,
+            read: false,
+            data: {
+              job_id: job.id,
+              job_title: job.title,
+              company: job.company,
+              applicant_id: appUser.id,
+              applicant_name: appUser.name || (appUser as any).fullName || '',
+              application_id: insertedId || null,
+            },
+          });
+        } catch (_) {}
+      }
 
       // ⚡ Optimistic broadcast to instant-sync sentApplications
       try {
         const optimisticApp = {
-          id: (applyData as any)?.id || `sent-${Date.now()}`,
+          id: insertedId || `sent-${Date.now()}`,
           job_id: job.id,
           applicant_id: appUser.id,
           employer_id: job.employer_id,
           cover_letter: text,
           cv_url: cvUrl,
+          experience: userExp,
+          education: userEdu,
+          skills: userSkills,
           status: 'pending',
           created_at: new Date().toISOString(),
           jobTitle: job.title || 'وظيفة',
@@ -2493,20 +2518,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             return;
           }
           if (n.user_id === user.id) {
-            const mappedNotif: AppNotification = {
-              id: n.id,
-              userId: n.user_id,
-              type: n.type,
-              fromId: n.from_id,
-              fromName: n.from_name,
-              fromAvatar: n.from_avatar,
-              targetId: n.target_id,
-              read: n.read,
-              title: n.title,
-              message: n.message,
-              data: n.data,  // ✅ employer_name and other payload fields
-              timestamp: { toDate: () => new Date(n.created_at || Date.now()) }
-            } as any;
+            const mappedNotif: AppNotification = mapRawNotification(n);
 
             if (payload.eventType === 'INSERT') {
               if (n.type === 'role_change_approved') {

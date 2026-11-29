@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Briefcase, MapPin, Info, Sparkles, FileText, Trash2, Paperclip,
-  CheckCircle2, Send, Loader2, ArrowRight, GraduationCap, Clock, Globe
+  CheckCircle2, Send, Loader2, ArrowRight, GraduationCap, Clock, Globe, Plus, X
 } from 'lucide-react';
 import { Job, AppUser } from '../../types';
 import { jobService } from '../../lib/services/jobService';
@@ -50,47 +51,29 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
   isUploadingCv, setIsUploadingCv, addToast,
   editingApplication, onEditSaved
 }) => {
+  const stripPrevWorksBlock = (raw: string) => {
+    if (!raw) return '';
+    return raw.split(/\n*\s*--- خبرات سابقة ---\s*\n*/)[0].trim();
+  };
+
+  const normalizeSkillsList = (raw: any): string[] => {
+    if (Array.isArray(raw)) return raw.map(s => String(s).trim()).filter(Boolean);
+    if (typeof raw === 'string') return raw.split(/[,\n،]+/).map(s => s.trim()).filter(Boolean);
+    return [];
+  };
+
   const [prevWorks, setPrevWorks] = useState<PrevWork[]>([]);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [applicantName, setApplicantName] = useState(appUser?.name || '');
   const [applicantPhone, setApplicantPhone] = useState((appUser as any)?.phone || '');
   const [applicantLocation, setApplicantLocation] = useState((appUser as any)?.location || '');
   const [applicantTitle, setApplicantTitle] = useState((appUser as any)?.title || (appUser as any)?.headline || '');
-
-  React.useEffect(() => {
-    if (editingApplication) {
-      const d = editingApplication.applicant_data || {};
-      setApplicantName(d.name || appUser?.name || '');
-      setApplicantPhone(d.phone || (appUser as any)?.phone || '');
-      setApplicantLocation(d.location || (appUser as any)?.location || '');
-      setApplicantTitle(d.title || (appUser as any)?.title || (appUser as any)?.headline || '');
-      if (editingApplication.cover_letter) setCvCoverLetter(editingApplication.cover_letter);
-      if (editingApplication.experience || editingApplication.applicant_data?.experience) {
-        setCvExperience(editingApplication.experience || editingApplication.applicant_data?.experience || '');
-      }
-      if (editingApplication.education || editingApplication.applicant_data?.education) {
-        setCvEducation(editingApplication.education || editingApplication.applicant_data?.education || '');
-      }
-      const existingPrevWorks = editingApplication.applicant_data?.prevWorks || 
-        editingApplication.applicant_data?.workExperiences || 
-        editingApplication.applicant_data?.cv_data?.workExperiences || [];
-      if (Array.isArray(existingPrevWorks) && existingPrevWorks.length > 0) {
-        setPrevWorks(existingPrevWorks.map((pw: any) => ({
-          company: pw.company || pw.companyName || '',
-          role: pw.role || pw.title || '',
-          tasks: pw.tasks || pw.description || '',
-          skills: pw.skills || '',
-          hours: pw.hours || '',
-          salary: pw.salary || '',
-        })));
-      }
-    } else if (appUser) {
-      setApplicantName(appUser.name || '');
-      setApplicantPhone((appUser as any).phone || '');
-      setApplicantLocation((appUser as any).location || '');
-      setApplicantTitle((appUser as any).title || (appUser as any).headline || '');
-    }
-  }, [editingApplication, applyingJob?.id]);
+  const [applicantEmail, setApplicantEmail] = useState(appUser?.email || '');
+  const [applicantIndustry, setApplicantIndustry] = useState((appUser as any)?.industry || '');
+  const [applicantBio, setApplicantBio] = useState((appUser as any)?.bio || '');
+  const [applicantSkills, setApplicantSkills] = useState<string[]>(() => normalizeSkillsList((appUser as any)?.skills));
+  const [newSkillInput, setNewSkillInput] = useState('');
+  const [existingCvUrl, setExistingCvUrl] = useState<string>((appUser as any)?.cv_url || (appUser as any)?.cvUrl || '');
 
   const atsCV = React.useMemo(() => {
     try {
@@ -102,6 +85,76 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
     }
   }, [appUser.id, (appUser as any)?.cv_data, (appUser as any)?.cvData]);
 
+  React.useEffect(() => {
+    if (editingApplication) {
+      const d = editingApplication.applicant_data || {};
+      const appCvData = d.cv_data || d.atsCV || {};
+      setApplicantName(d.name || appUser?.name || '');
+      setApplicantPhone(d.phone || appCvData.phone || (appUser as any)?.phone || '');
+      setApplicantLocation(d.location || appCvData.location || (appUser as any)?.location || '');
+      setApplicantTitle(d.title || appCvData.title || (appUser as any)?.title || (appUser as any)?.headline || '');
+      setApplicantEmail(d.email || appCvData.email || appUser?.email || '');
+      setApplicantIndustry(d.industry || (appUser as any)?.industry || '');
+      setApplicantBio(d.bio || appCvData.summary || (appUser as any)?.bio || '');
+
+      const mergedSkills = normalizeSkillsList(
+        (Array.isArray(d.skills) && d.skills.length > 0 ? d.skills : null) ||
+        editingApplication.skills ||
+        appCvData.skills ||
+        (appUser as any)?.skills
+      );
+      setApplicantSkills(mergedSkills);
+
+      setCvCoverLetter(editingApplication.cover_letter ?? '');
+      const rawExp = editingApplication.experience ?? d.experience ?? appCvData.experienceText ?? '';
+      setCvExperience(stripPrevWorksBlock(rawExp));
+      setCvEducation(editingApplication.education ?? d.education ?? appCvData.educationText ?? '');
+      setExistingCvUrl(editingApplication.cv_url || d.cvUrl || d.cv_url || (appUser as any)?.cv_url || (appUser as any)?.cvUrl || '');
+
+      const existingPrevWorks =
+        (Array.isArray(d.prevWorks) && d.prevWorks.length > 0 ? d.prevWorks : null) ||
+        (Array.isArray(d.workExperiences) && d.workExperiences.length > 0 ? d.workExperiences : null) ||
+        (Array.isArray(appCvData.workExperiences) && appCvData.workExperiences.length > 0 ? appCvData.workExperiences : null) ||
+        (Array.isArray(appCvData.prevWorks) ? appCvData.prevWorks : []);
+
+      setPrevWorks(
+        Array.isArray(existingPrevWorks)
+          ? existingPrevWorks.map((pw: any) => ({
+              company: pw.company || pw.companyName || pw.company_name || '',
+              role: pw.role || pw.title || pw.job_title || pw.position || '',
+              tasks: pw.tasks || pw.description || pw.desc || '',
+              skills: pw.skills || '',
+              hours: pw.hours || pw.duration || pw.period || '',
+              salary: pw.salary || '',
+            }))
+          : []
+      );
+    } else if (appUser) {
+      setApplicantName(appUser.name || '');
+      setApplicantPhone((appUser as any).phone || '');
+      setApplicantLocation((appUser as any).location || '');
+      setApplicantTitle((appUser as any).title || (appUser as any).headline || '');
+      setApplicantEmail(appUser.email || '');
+      setApplicantIndustry((appUser as any).industry || '');
+      setApplicantBio((appUser as any).bio || '');
+      setApplicantSkills(normalizeSkillsList((appUser as any).skills || atsCV?.skills));
+      setExistingCvUrl((appUser as any).cv_url || (appUser as any).cvUrl || '');
+      const initialWorks = atsCV?.workExperiences || (appUser as any)?.workExperiences || (appUser as any)?.work_experiences || [];
+      setPrevWorks(
+        Array.isArray(initialWorks)
+          ? initialWorks.map((pw: any) => ({
+              company: pw.company || pw.companyName || pw.company_name || '',
+              role: pw.role || pw.title || pw.position || '',
+              tasks: pw.tasks || pw.description || pw.desc || '',
+              skills: pw.skills || '',
+              hours: pw.hours || pw.duration || pw.period || '',
+              salary: pw.salary || '',
+            }))
+          : []
+      );
+    }
+  }, [editingApplication?.id, applyingJob?.id]);
+
   if (!applyingJob || !appUser) return null;
 
   const publisherId = applyingJob?.employer_id || (applyingJob as any)?.employerId;
@@ -110,6 +163,19 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
 
   const handleClose = () => {
     if (!isApplying) setApplyingJob(null);
+  };
+
+  const addSkill = () => {
+    const clean = newSkillInput.trim();
+    if (!clean) return;
+    if (!applicantSkills.some(s => s.toLowerCase() === clean.toLowerCase())) {
+      setApplicantSkills(prev => [...prev, clean]);
+    }
+    setNewSkillInput('');
+  };
+
+  const removeSkill = (idx: number) => {
+    setApplicantSkills(prev => prev.filter((_, i) => i !== idx));
   };
 
   const addPrevWork = () => {
@@ -140,7 +206,8 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
       }
     }
 
-    if (!applyingJob.employer_id) {
+    const resolvedEmployerId = applyingJob.employer_id || editingApplication?.employer_id || (editingApplication?.jobs as any)?.employer_id || (editingApplication?.jobs as any)?.user_id;
+    if (!resolvedEmployerId && !editingApplication) {
       addToast('لا يمكن التقديم: صاحب العمل غير محدد في هذه الوظيفة', 'error');
       return;
     }
@@ -160,8 +227,8 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
     }, 35000);
 
     try {
-      // Use profile CV if available, or upload new one
-      let cvUrl = (appUser as any).cv_url || (appUser as any).cvUrl || '';
+      // Preserve application CV or profile CV, or upload newly selected file
+      let cvUrl = existingCvUrl || (appUser as any).cv_url || (appUser as any).cvUrl || '';
       console.log("💎 [UI_STEP_1] CV logic check...", { cvUrl });
       
       if (cvFileObj) {
@@ -172,7 +239,7 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
           if (uploadError || !data) {
             console.warn('CV upload warning:', uploadError);
             if (cvUrl) {
-              addToast('تعذر رفع السيرة الجديدة، سيتم استخدام السيرة المحفوظة في ملفك الشخصي');
+              addToast('تعذر رفع السيرة الجديدة، سيتم استخدام السيرة المحفوظة');
             } else {
               throw new Error('فشل رفع السيرة الذاتية: ' + (uploadError?.message || 'خطأ أثناء الرفع'));
             }
@@ -184,85 +251,109 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
         }
       }
 
-      const formattedPrevWorks = prevWorks.map(pw => 
-        `🏢 الشركة: ${pw.company}\n🎯 المسمى: ${pw.role}\n📋 المهام: ${pw.tasks}\n🛠️ المهارات: ${pw.skills}\n⏰ الساعات: ${pw.hours}\n💰 الراتب: ${pw.salary}`
-      ).join('\n\n');
+      const cleanedExperience = stripPrevWorksBlock(cvExperience);
+      const formattedPrevWorks = prevWorks
+        .filter(pw => pw.company.trim() || pw.role.trim() || pw.tasks.trim())
+        .map(pw =>
+          `🏢 الشركة: ${pw.company}\n🎯 المسمى: ${pw.role}\n📋 المهام: ${pw.tasks}\n🛠️ المهارات: ${pw.skills}\n⏰ المدة/الساعات: ${pw.hours}\n💰 الراتب: ${pw.salary}`
+        ).join('\n\n');
 
-      const fullExperience = cvExperience + (formattedPrevWorks ? `\n\n--- خبرات سابقة ---\n${formattedPrevWorks}` : '');
+      const fullExperience = cleanedExperience
+        ? (formattedPrevWorks ? `${cleanedExperience}\n\n--- خبرات سابقة ---\n${formattedPrevWorks}` : cleanedExperience)
+        : (formattedPrevWorks || '');
+
+      const finalName = applicantName.trim() || appUser.name || (appUser as any).fullName || '';
+      const finalPhone = applicantPhone.trim() || (appUser as any).phone || '';
+      const finalTitle = applicantTitle.trim() || (appUser as any).title || (appUser as any).headline || '';
+      const finalLocation = applicantLocation.trim() || (appUser as any).location || '';
+      const finalEmail = applicantEmail.trim() || appUser.email || '';
+      const finalIndustry = applicantIndustry.trim() || (appUser as any).industry || '';
+      const finalBio = applicantBio.trim() || (appUser as any).bio || '';
+      const finalEducation = cvEducation.trim() || (editingApplication ? '' : ((appUser as any).education || ''));
+
+      const normalizedWorkExps = prevWorks.map((pw, idx) => ({
+        id: `work-${idx}-${Date.now()}`,
+        company: pw.company,
+        role: pw.role,
+        duration: pw.hours,
+        hours: pw.hours,
+        salary: pw.salary,
+        tasks: pw.tasks,
+        skills: pw.skills,
+      }));
+
+      const finalAtsCV = {
+        ...(atsCV || {}),
+        fullName: finalName,
+        title: finalTitle,
+        email: finalEmail,
+        phone: finalPhone,
+        location: finalLocation,
+        summary: finalBio,
+        experienceText: fullExperience || cleanedExperience,
+        educationText: finalEducation,
+        skills: applicantSkills,
+        languages: atsCV?.languages || (appUser as any).languages || ['العربية'],
+        prevWorks,
+        workExperiences: normalizedWorkExps,
+      };
 
       const applicantDataPayload: any = {
-        name: applicantName.trim() || appUser.name || (appUser as any).fullName || '',
+        name: finalName,
         avatar: appUser.avatar || '',
-        title: applicantTitle.trim() || (appUser as any).title || (appUser as any).headline || '',
-        industry: (appUser as any).industry || '',
-        location: applicantLocation.trim() || (appUser as any).location || '',
-        phone: applicantPhone.trim() || (appUser as any).phone || '',
-        email: appUser.email || '',
-        bio: (appUser as any).bio || '',
-        experience: fullExperience || (appUser as any).experience || '',
-        education: cvEducation || (appUser as any).education || '',
-        skills: appUser.skills || [],
+        title: finalTitle,
+        industry: finalIndustry,
+        location: finalLocation,
+        phone: finalPhone,
+        email: finalEmail,
+        bio: finalBio,
+        experience: fullExperience || (editingApplication ? '' : ((appUser as any).experience || '')),
+        education: finalEducation,
+        skills: applicantSkills,
         cvUrl: cvUrl || '',
-        prevWorks
+        cv_url: cvUrl || '',
+        prevWorks,
+        workExperiences: normalizedWorkExps,
+        languages: finalAtsCV.languages,
+        isATSVerified: true,
+        atsCV: finalAtsCV,
+        cv_data: finalAtsCV,
       };
 
-      const finalAtsCV = atsCV || {
-        fullName: applicantDataPayload.name || '',
-        title: applicantDataPayload.title || '',
-        email: appUser.email || '',
-        phone: applicantDataPayload.phone || '',
-        location: applicantDataPayload.location || '',
-        summary: (appUser as any).bio || '',
-        experienceText: fullExperience || '',
-        educationText: cvEducation || '',
-        skills: appUser.skills || [],
-        languages: (appUser as any).languages || ['العربية'],
-        prevWorks: prevWorks || []
-      };
-
-      applicantDataPayload.isATSVerified = true;
-      applicantDataPayload.atsCV = finalAtsCV;
-      applicantDataPayload.cv_data = finalAtsCV;
-      applicantDataPayload.workExperiences = finalAtsCV.workExperiences || prevWorks || [];
-      applicantDataPayload.languages = finalAtsCV.languages || (appUser as any).languages || [];
-
-      // ── If Editing existing application: update record directly preserving current status ──
+      // ── If Editing existing application: update record cleanly preserving current status & ALL fields ──
       if (editingApplication) {
         const updatePayload: any = {
           cover_letter: cvCoverLetter,
           cv_url: cvUrl,
           experience: fullExperience,
-          education: cvEducation,
-          skills: appUser.skills || [],
-          applicant_data: {
-            ...applicantDataPayload,
-            phone: applicantDataPayload.phone || editingApplication.applicant_data?.phone || appUser.phone,
-          },
+          education: finalEducation,
+          skills: applicantSkills,
+          applicant_data: applicantDataPayload,
         };
 
-        let { error: updateError } = await (supabase.from('job_applications') as any)
-          .update(updatePayload)
-          .eq('id', editingApplication.id);
-
-        // Fallback update if extended columns are not present in schema
-        if (updateError) {
-          console.warn('[ApplyJobModal] Extended application update failed, retrying with core columns:', updateError);
-          const fallbackRes = await (supabase.from('job_applications') as any)
-            .update({
-              cover_letter: cvCoverLetter,
-              cv_url: cvUrl,
-            })
-            .eq('id', editingApplication.id);
-          updateError = fallbackRes.error;
-        }
+        const { data: updatedRows, error: updateError } = await jobService.updateApplication(
+          editingApplication.id,
+          appUser.id,
+          {
+            coverLetter: cvCoverLetter,
+            cvUrl,
+            experience: fullExperience,
+            education: finalEducation,
+            skills: applicantSkills,
+            applicantData: applicantDataPayload,
+          }
+        );
 
         if (updateError) throw updateError;
+        if (!updatedRows || (Array.isArray(updatedRows) && updatedRows.length === 0)) {
+          throw new Error('تعذر حفظ التعديلات على الخادم: تأكد من تسجيل الدخول وصلاحيات الطلب');
+        }
 
         // 🔔 Send immediate notification to employer that applicant updated their application
-        const employerId = applyingJob.employer_id || editingApplication.employer_id || (editingApplication.jobs as any)?.user_id;
+        const employerId = resolvedEmployerId;
         if (employerId) {
           try {
-            const seekerName = appUser.name || 'متقدم للوظيفة';
+            const seekerName = finalName || 'متقدم للوظيفة';
             const jobTitle = applyingJob.title || 'الوظيفة';
             await (supabase.from('notifications') as any).insert([{
               user_id: employerId,
@@ -271,11 +362,15 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
               from_name: seekerName,
               from_avatar: appUser.avatar || null,
               type: 'application_updated',
-              title: 'تحديث في طلب تقديم 📝',
+              title: `تحديث في طلب تقديم من ${seekerName} 📝`,
               message: `قام المتقدم ${seekerName} بتحديث بيانات طلبه لوظيفة "${jobTitle}".`,
               data: {
                 application_id: editingApplication.id,
                 job_id: applyingJob.id,
+                job_title: jobTitle,
+                company: applyingJob.company || '',
+                applicant_name: seekerName,
+                applicant_id: appUser.id,
                 target_tab: 'jobs',
                 sub_tab: 'requests'
               },
@@ -289,12 +384,20 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
 
         clearTimeout(timeoutId);
         succeeded = true;
-        const mergedUpdatedApp = { ...editingApplication, ...updatePayload };
+        const mergedUpdatedApp = {
+          ...editingApplication,
+          ...updatePayload,
+          experience: fullExperience,
+          education: finalEducation,
+          skills: applicantSkills,
+          applicantName: finalName,
+        };
         try {
           window.dispatchEvent(new CustomEvent('prolink_application_updated', { detail: mergedUpdatedApp }));
         } catch (_) {}
         addToast('تم حفظ التعديلات وإشعار صاحب العمل بنجاح! 🚀', 'success');
         setSubmitError(null);
+        setCvFileObj(null);
         if (onEditSaved) {
           onEditSaved(mergedUpdatedApp);
         }
@@ -308,12 +411,49 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
         coverLetter: cvCoverLetter,
         cvUrl,
         experience: fullExperience,
-        education: cvEducation,
-        skills: appUser.skills || [],
+        education: finalEducation,
+        skills: applicantSkills,
         applicantData: applicantDataPayload
       });
       
       if (applyResult.error) throw applyResult.error;
+
+      const insertedRow = Array.isArray((applyResult as any)?.data)
+        ? (applyResult as any).data[0]
+        : (applyResult as any)?.data;
+      const newAppId = insertedRow?.id || `sent-${Date.now()}`;
+
+      // 🔔 Notify employer with explicit sender name & avatar
+      if (applyingJob.employer_id && applyingJob.employer_id !== appUser.id) {
+        try {
+          const seekerName = finalName || 'متقدم للوظيفة';
+          const jobTitle = applyingJob.title || 'الوظيفة';
+          await (supabase.from('notifications') as any).insert([{
+            user_id: applyingJob.employer_id,
+            to_id: applyingJob.employer_id,
+            from_id: appUser.id,
+            from_name: seekerName,
+            from_avatar: appUser.avatar || null,
+            type: 'job_application',
+            title: `طلب توظيف جديد من ${seekerName} 💼`,
+            message: `قدّم ${seekerName} على وظيفة "${jobTitle}". اضغط لمراجعة بياناته وسيرته الذاتية.`,
+            data: {
+              application_id: newAppId,
+              job_id: applyingJob.id,
+              job_title: jobTitle,
+              company: applyingJob.company || '',
+              applicant_name: seekerName,
+              applicant_id: appUser.id,
+              target_tab: 'jobs',
+              sub_tab: 'requests'
+            },
+            read: false,
+            created_at: new Date().toISOString()
+          }]);
+        } catch (notifErr) {
+          console.warn('Employer new-application notification warning:', notifErr);
+        }
+      }
 
       clearTimeout(timeoutId);
       succeeded = true;
@@ -327,12 +467,15 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
       // ⚡ Optimistic broadcast to instant-sync sentApplications across all views
       try {
         const optimisticApp = {
-          id: (applyResult as any)?.data?.id || `sent-${Date.now()}`,
+          id: newAppId,
           job_id: applyingJob.id,
           applicant_id: appUser.id,
           employer_id: applyingJob.employer_id,
           cover_letter: cvCoverLetter,
           cv_url: cvUrl,
+          experience: fullExperience,
+          education: finalEducation,
+          skills: applicantSkills,
           status: 'pending',
           created_at: new Date().toISOString(),
           jobTitle: applyingJob.title || 'وظيفة',
@@ -372,30 +515,24 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
   // 🚫 إخفاء البار السفلي بالكامل أثناء فتح التقديم أو التعديل
   useEffect(() => {
     document.body.classList.add('hide-bottom-nav');
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     return () => {
       document.body.classList.remove('hide-bottom-nav');
+      document.body.style.overflow = prevOverflow;
     };
   }, []);
 
-  return (
+  const modalContent = (
     <motion.div
       initial={{ y: '100%' }}
       animate={{ y: 0 }}
       exit={{ y: '100%' }}
       transition={{ type: 'spring', stiffness: 380, damping: 38 }}
-      drag="y"
-      dragConstraints={{ top: 0, bottom: 0 }}
-      dragElastic={{ top: 0, bottom: 0.6 }}
-      onDragEnd={(_, info) => {
-        if (info.offset.y > 120 || info.velocity.y > 600) {
-          handleClose();
-        }
-      }}
-      className="fixed inset-0 h-[100dvh] max-h-[100dvh] z-[250] bg-white dark:bg-slate-900 flex flex-col overflow-hidden"
+      className="fixed inset-0 h-[100dvh] max-h-[100dvh] z-[400] bg-white dark:bg-slate-900 flex flex-col overflow-hidden"
       dir="rtl"
     >
-      <div className="w-12 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto my-2 shrink-0 cursor-grab active:cursor-grabbing" />
-      <div className="flex flex-col w-full flex-1 min-h-0 max-w-lg mx-auto relative overflow-hidden">
+      <div className="flex flex-col w-full flex-1 min-h-0 max-w-2xl mx-auto relative overflow-hidden">
         {/* ── Success overlay ── */}
         <AnimatePresence>
           {applySuccess && (
@@ -418,11 +555,12 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
           )}
         </AnimatePresence>
 
-        {/* ── Header (Sticky Top with Safe Area) ── */}
+        {/* ── Header (Sticky Top with Safe Area, zero overlap with Navbar) ── */}
         <div
-          className="shrink-0 bg-gradient-to-bl from-[#0a66c2] via-[#0d5ca8] to-[#003d7a] pb-5 px-5 text-white relative overflow-hidden shadow-md z-20"
-          style={{ paddingTop: 'max(env(safe-area-inset-top, 0px), 16px)' }}
+          className="shrink-0 bg-gradient-to-bl from-[#0a66c2] via-[#0d5ca8] to-[#003d7a] pb-4 px-4 sm:px-5 text-white relative overflow-hidden shadow-md z-20"
+          style={{ paddingTop: 'max(env(safe-area-inset-top, 0px), 12px)' }}
         >
+          <div className="w-10 h-1 bg-white/30 rounded-full mx-auto mb-2.5" />
           {coverBannerUrl ? (
             <img src={coverBannerUrl} alt="" className="absolute inset-0 w-full h-full object-cover opacity-35 mix-blend-overlay pointer-events-none" />
           ) : (
@@ -431,14 +569,15 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
           
           <div className="flex items-center justify-between gap-3 mb-3 relative z-10">
             <button
+              type="button"
               onClick={handleClose}
-              className="flex items-center gap-1.5 px-3.5 py-2 bg-white/15 hover:bg-white/25 active:scale-95 rounded-2xl transition-all border border-white/20 text-white text-xs font-black shadow-sm"
+              className="flex items-center gap-1.5 px-3.5 py-2 bg-white/15 hover:bg-white/25 active:scale-95 rounded-2xl transition-all border border-white/20 text-white text-xs font-black shadow-sm cursor-pointer"
               title="رجوع"
             >
               <ArrowRight size={17} />
               <span>رجوع</span>
             </button>
-            <span className="text-[10px] font-black text-blue-200 bg-white/10 px-3 py-1 rounded-full border border-white/10">
+            <span className="text-[10px] font-black text-blue-100 bg-white/15 px-3 py-1 rounded-full border border-white/20">
               {editingApplication ? 'تعديل بيانات طلب التقديم 📝' : 'إكمال التقديم المهني'}
             </span>
           </div>
@@ -468,7 +607,10 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
         </div>
 
         {/* ── Body ── */}
-        <div className="p-4 md:p-6 space-y-5 flex-1 overflow-y-auto custom-scrollbar">
+        <div
+          className="p-4 sm:p-5 md:p-6 space-y-5 flex-1 min-h-0 overflow-y-auto pro-scrollbar overscroll-y-contain"
+          style={{ WebkitOverflowScrolling: 'touch', touchAction: 'pan-y' }}
+        >
 
           {/* Profile card */}
           <div className="flex items-center gap-4 bg-slate-50 dark:bg-slate-800/60 rounded-2xl p-4 border border-slate-100 dark:border-slate-700/60">
@@ -480,21 +622,21 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
             <div className="flex-1 min-w-0">
               <p className="font-black text-slate-800 dark:text-white text-sm truncate">{applicantName || appUser.name}</p>
               <p className="text-xs text-slate-500 dark:text-slate-400 font-medium truncate">
-                {applicantTitle || (appUser as any).industry || (appUser as any).bio?.slice(0, 40) || 'باحث عن عمل'}
+                {applicantTitle || applicantIndustry || applicantBio?.slice(0, 40) || 'باحث عن عمل'}
               </p>
             </div>
           </div>
 
           {/* ATS CV Linked Notice */}
           {atsCV && (
-            <div className="p-3.5 rounded-2xl bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200 flex items-center justify-between gap-3 shadow-xs">
-              <div className="flex items-center gap-2.5">
+            <div className="p-3.5 rounded-2xl bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-blue-950/40 dark:to-indigo-950/40 border border-blue-200 dark:border-blue-800/40 flex items-center justify-between gap-3 shadow-xs">
+              <div className="flex items-center gap-2.5 min-w-0">
                 <div className="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs">
                   <Sparkles size={16} />
                 </div>
-                <div>
-                  <h5 className="text-xs font-black text-blue-900">سيرتك الذاتية المعتمدة (ATS) مرتبطة بالطلب</h5>
-                  <p className="text-[10px] text-blue-600 font-bold">تم تضمين خبراتك ومهاراتك ولغاتك الموثقة تلقائياً مع هذا الطلب 🛡️</p>
+                <div className="min-w-0">
+                  <h5 className="text-xs font-black text-blue-900 dark:text-blue-200 truncate">سيرتك الذاتية المعتمدة (ATS) مرتبطة بالطلب</h5>
+                  <p className="text-[10px] text-blue-600 dark:text-blue-300 font-bold">تم تضمين خبراتك ومهاراتك ولغاتك الموثقة تلقائياً مع هذا الطلب 🛡️</p>
                 </div>
               </div>
               <span className="text-[10px] font-black px-2.5 py-1 rounded-full bg-blue-600 text-white shrink-0">
@@ -503,10 +645,10 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
             </div>
           )}
 
-          {/* Auto-filled & editable applicant contact summary */}
+          {/* Auto-filled & FULLY editable applicant summary */}
           <div className="bg-blue-50/50 dark:bg-slate-800/50 rounded-2xl p-4 space-y-3 border border-blue-100/60 dark:border-slate-700/60">
             <p className="text-[10px] font-black text-blue-600 dark:text-blue-400 uppercase tracking-widest">
-              بياناتك المرسلة في الطلب (يمكنك مراجعتها وتعديلها)
+              بياناتك المرسلة في الطلب (يمكنك مراجعتها وتعديل أي حقل)
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div className="bg-white dark:bg-slate-900 rounded-xl p-2.5 border border-slate-100 dark:border-slate-700">
@@ -546,38 +688,86 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
                   className="w-full text-xs font-bold text-slate-800 dark:text-white bg-transparent outline-none"
                 />
               </div>
-            </div>
-            <div className="grid grid-cols-2 gap-2.5">
-              {[
-                { label: 'البريد الإلكتروني', value: appUser.email },
-                { label: 'القطاع', value: (appUser as any).industry },
-              ].map(item => (
-                <div key={item.label} className="bg-white dark:bg-slate-900 rounded-xl p-3 border border-slate-100 dark:border-slate-700">
-                  <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-0.5">{item.label}</p>
-                  <p className="text-xs font-bold text-slate-700 dark:text-slate-200 truncate">{item.value || 'غير محدد'}</p>
-                </div>
-              ))}
-            </div>
-            {((appUser as any).skills?.length > 0) && (
-              <div className="bg-white rounded-xl p-3 border border-slate-100">
-                <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-2">المهارات</p>
-                <div className="flex flex-wrap gap-1.5">
-                  {((appUser as any).skills || []).slice(0, 6).map((s: string) => (
-                    <span key={s} className="px-2.5 py-1 bg-blue-50 text-blue-700 rounded-lg text-[10px] font-black border border-blue-100">{s}</span>
-                  ))}
-                  {((appUser as any).skills || []).length > 6 && (
-                    <span className="px-2.5 py-1 bg-slate-50 text-slate-500 rounded-lg text-[10px] font-black border border-slate-100">+{((appUser as any).skills || []).length - 6}</span>
-                  )}
-                </div>
+              <div className="bg-white dark:bg-slate-900 rounded-xl p-2.5 border border-slate-100 dark:border-slate-700">
+                <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1 block">البريد الإلكتروني</label>
+                <input
+                  type="email"
+                  value={applicantEmail}
+                  onChange={e => setApplicantEmail(e.target.value)}
+                  placeholder="name@example.com"
+                  dir="ltr"
+                  className="w-full text-xs font-bold text-slate-800 dark:text-white bg-transparent outline-none text-right"
+                />
               </div>
-            )}
+              <div className="bg-white dark:bg-slate-900 rounded-xl p-2.5 border border-slate-100 dark:border-slate-700">
+                <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1 block">القطاع / الاختصاص</label>
+                <input
+                  value={applicantIndustry}
+                  onChange={e => setApplicantIndustry(e.target.value)}
+                  placeholder="مثال: تقنية، هندسة، مبيعات..."
+                  className="w-full text-xs font-bold text-slate-800 dark:text-white bg-transparent outline-none"
+                />
+              </div>
+            </div>
+
+            {/* Bio */}
+            <div className="bg-white dark:bg-slate-900 rounded-xl p-2.5 border border-slate-100 dark:border-slate-700">
+              <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1 block">النبذة التعريفية المختصرة</label>
+              <textarea
+                rows={2}
+                value={applicantBio}
+                onChange={e => setApplicantBio(e.target.value)}
+                placeholder="اكتب نبذة مختصرة عن تخصصك وأبرز إنجازاتك..."
+                className="w-full text-xs font-medium text-slate-800 dark:text-white bg-transparent outline-none resize-none"
+              />
+            </div>
+
+            {/* Editable Skills */}
+            <div className="bg-white dark:bg-slate-900 rounded-xl p-3 border border-slate-100 dark:border-slate-700 space-y-2">
+              <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">المهارات (يمكنك الإضافة أو الحذف)</p>
+              <div className="flex flex-wrap gap-1.5">
+                {applicantSkills.map((s: string, i: number) => (
+                  <span
+                    key={`${s}-${i}`}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 rounded-lg text-[10px] font-black border border-blue-100 dark:border-blue-800/40"
+                  >
+                    <span>{s}</span>
+                    <button
+                      type="button"
+                      onClick={() => removeSkill(i)}
+                      className="text-blue-400 hover:text-red-500 transition-colors cursor-pointer"
+                      title="إزالة المهارة"
+                    >
+                      <X size={11} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+              <div className="flex gap-2 pt-1">
+                <input
+                  value={newSkillInput}
+                  onChange={e => setNewSkillInput(e.target.value)}
+                  onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addSkill(); } }}
+                  placeholder="أضف مهارة جديدة..."
+                  className="flex-1 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-800 dark:text-white outline-none focus:border-blue-400"
+                />
+                <button
+                  type="button"
+                  onClick={addSkill}
+                  className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-[11px] font-black flex items-center gap-1 cursor-pointer active:scale-95 transition-all"
+                >
+                  <Plus size={13} />
+                  <span>إضافة</span>
+                </button>
+              </div>
+            </div>
           </div>
 
           {/* Extra fields */}
           <div className="space-y-4">
-            <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
+            <div className="flex items-center gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
               <Sparkles size={14} className="text-amber-500" />
-              <p className="text-[10px] font-black text-slate-700 uppercase tracking-widest">إضافات اختيارية تقوّي طلبك</p>
+              <p className="text-[10px] font-black text-slate-700 dark:text-slate-300 uppercase tracking-widest">رسالة التقديم، الخبرة، المؤهل والأعمال السابقة</p>
             </div>
 
             {/* Cover letter */}
@@ -587,23 +777,23 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
                 id="apply-cover-letter"
                 name="coverLetter"
                 placeholder="اكتب رسالة مهنية قصيرة تعبّر فيها عن دوافعك ولماذا أنت المرشح المثالي..."
-                className="w-full bg-slate-50 border border-slate-100 rounded-2xl px-5 py-4 text-sm font-medium min-h-[120px] focus:ring-4 focus:ring-blue-50 focus:border-blue-200 outline-none resize-none leading-relaxed transition-all"
+                className="w-full bg-slate-50 dark:bg-slate-800/80 text-slate-800 dark:text-white border border-slate-200 dark:border-slate-700 rounded-2xl px-4 py-3.5 text-sm font-medium min-h-[110px] focus:ring-4 focus:ring-blue-50 dark:focus:ring-blue-900/30 focus:border-blue-300 outline-none resize-none leading-relaxed transition-all"
                 value={cvCoverLetter}
                 onChange={e => setCvCoverLetter(e.target.value)}
               />
             </div>
 
             {/* Experience + Education */}
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label htmlFor="apply-experience" className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1.5 flex items-center gap-1">
-                  <Clock size={10} /> سنوات الخبرة الكلية
+                  <Clock size={10} /> سنوات الخبرة الكلية / خلاصة الخبرة
                 </label>
                 <input
                   id="apply-experience"
                   name="experience"
-                  placeholder="مثال: 5 سنوات"
-                  className="w-full bg-slate-50 border border-slate-100 rounded-xl px-4 py-3 text-xs font-bold focus:ring-4 focus:ring-blue-50 outline-none transition-all"
+                  placeholder="مثال: 5 سنوات في الإدارة والمبيعات"
+                  className="w-full bg-slate-50 dark:bg-slate-800/80 text-slate-800 dark:text-white border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-3 text-xs font-bold focus:ring-4 focus:ring-blue-50 outline-none transition-all"
                   value={cvExperience}
                   onChange={e => setCvExperience(e.target.value)}
                   autoComplete="off"
@@ -616,8 +806,8 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
                 <input
                   id="apply-education"
                   name="education"
-                  placeholder="مثال: ماجستير"
-                  className="w-full bg-slate-50 border border-slate-100 rounded-xl px-4 py-3 text-xs font-bold focus:ring-4 focus:ring-blue-50 outline-none transition-all"
+                  placeholder="مثال: بكالوريوس / ماجستير"
+                  className="w-full bg-slate-50 dark:bg-slate-800/80 text-slate-800 dark:text-white border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-3 text-xs font-bold focus:ring-4 focus:ring-blue-50 outline-none transition-all"
                   value={cvEducation}
                   onChange={e => setCvEducation(e.target.value)}
                   autoComplete="off"
@@ -632,8 +822,9 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
                   <Briefcase size={10} /> خبرات العمل السابقة
                 </label>
                 <button 
+                  type="button"
                   onClick={addPrevWork}
-                  className="text-[10px] font-black text-blue-600 bg-blue-50 px-3 py-1 rounded-lg border border-blue-100 hover:bg-blue-100 transition-all"
+                  className="text-[10px] font-black text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/30 px-3 py-1.5 rounded-lg border border-blue-100 dark:border-blue-800/40 hover:bg-blue-100 transition-all cursor-pointer"
                 >
                   + إضافة عمل سابق
                 </button>
@@ -643,28 +834,31 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
                 {prevWorks.map((work, idx) => (
                   <motion.div 
                     initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }}
-                    key={idx} className="bg-slate-50 rounded-2xl p-4 border border-slate-100 space-y-3 relative"
+                    key={idx} className="bg-slate-50 dark:bg-slate-800/70 rounded-2xl p-4 border border-slate-200/80 dark:border-slate-700 space-y-3 relative"
                   >
                     <button 
+                      type="button"
                       onClick={() => removePrevWork(idx)}
-                      className="absolute top-2 left-2 p-1.5 text-red-400 hover:bg-red-50 rounded-lg transition-all"
+                      className="absolute top-2 left-2 p-1.5 text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-lg transition-all cursor-pointer"
                     >
                       <Trash2 size={14} />
                     </button>
 
-                    <div className="grid grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div className="space-y-1">
                         <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">الشركة</p>
                         <input 
                           value={work.company} onChange={e => updatePrevWork(idx, 'company', e.target.value)}
-                          className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs font-bold outline-none focus:border-blue-400"
+                          placeholder="اسم الشركة أو المؤسسة"
+                          className="w-full bg-white dark:bg-slate-900 text-slate-800 dark:text-white border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs font-bold outline-none focus:border-blue-400"
                         />
                       </div>
                       <div className="space-y-1">
                         <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">المسمى الوظيفي</p>
                         <input 
                           value={work.role} onChange={e => updatePrevWork(idx, 'role', e.target.value)}
-                          className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs font-bold outline-none focus:border-blue-400"
+                          placeholder="مسمى الدور الوظيفي"
+                          className="w-full bg-white dark:bg-slate-900 text-slate-800 dark:text-white border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs font-bold outline-none focus:border-blue-400"
                         />
                       </div>
                     </div>
@@ -673,28 +867,30 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
                       <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">المهام والمسؤوليات</p>
                       <textarea 
                         value={work.tasks} onChange={e => updatePrevWork(idx, 'tasks', e.target.value)}
-                        className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs font-medium outline-none focus:border-blue-400 min-h-[60px] resize-none"
+                        placeholder="أهم المهام والإنجازات..."
+                        className="w-full bg-white dark:bg-slate-900 text-slate-800 dark:text-white border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs font-medium outline-none focus:border-blue-400 min-h-[60px] resize-none"
                       />
                     </div>
 
-                    <div className="grid grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div className="space-y-1">
                         <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">المهارات المستخدمة</p>
                         <input 
                           value={work.skills} onChange={e => updatePrevWork(idx, 'skills', e.target.value)}
-                          className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs font-bold outline-none focus:border-blue-400"
+                          placeholder="مثال: Excel، إدارة فرق..."
+                          className="w-full bg-white dark:bg-slate-900 text-slate-800 dark:text-white border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs font-bold outline-none focus:border-blue-400"
                         />
                       </div>
                       <div className="space-y-1">
-                        <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">ساعات العمل / الراتب</p>
+                        <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">المدة / الساعات والراتب</p>
                         <div className="flex gap-2">
                            <input 
-                             placeholder="ساعات" value={work.hours} onChange={e => updatePrevWork(idx, 'hours', e.target.value)}
-                             className="w-full bg-white border border-slate-200 rounded-lg px-2 py-2 text-[10px] font-bold outline-none focus:border-blue-400"
+                             placeholder="المدة / الساعات" value={work.hours} onChange={e => updatePrevWork(idx, 'hours', e.target.value)}
+                             className="w-full bg-white dark:bg-slate-900 text-slate-800 dark:text-white border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-2 text-[10px] font-bold outline-none focus:border-blue-400"
                            />
                            <input 
-                             placeholder="راتب" value={work.salary} onChange={e => updatePrevWork(idx, 'salary', e.target.value)}
-                             className="w-full bg-white border border-slate-200 rounded-lg px-2 py-2 text-[10px] font-bold outline-none focus:border-blue-400"
+                             placeholder="الراتب" value={work.salary} onChange={e => updatePrevWork(idx, 'salary', e.target.value)}
+                             className="w-full bg-white dark:bg-slate-900 text-slate-800 dark:text-white border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-2 text-[10px] font-bold outline-none focus:border-blue-400"
                            />
                         </div>
                       </div>
@@ -711,15 +907,15 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
                 <label
                   htmlFor="cv-upload-main"
                   className={`w-full border-2 border-dashed rounded-2xl p-5 flex flex-col items-center justify-center cursor-pointer transition-all block ${
-                    cvFileObj || (appUser as any).cv_url || (appUser as any).cvUrl ? 'bg-blue-50 border-blue-300' : 'bg-slate-50 border-slate-200 hover:border-blue-200 hover:bg-blue-50/30'
+                    cvFileObj || existingCvUrl ? 'bg-blue-50 dark:bg-blue-950/30 border-blue-300 dark:border-blue-700' : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 hover:border-blue-200 hover:bg-blue-50/30'
                   }`}
                 >
-                  {cvFileObj || (appUser as any).cv_url || (appUser as any).cvUrl ? (
+                  {cvFileObj || existingCvUrl ? (
                     <div className="flex items-center gap-3 w-full">
                       <div className="p-2.5 bg-blue-600 text-white rounded-xl shadow"><FileText size={20} /></div>
                       <div className="flex-1 min-w-0">
-                        <p className="text-xs font-black text-slate-800 truncate">{cvFileObj ? cvFileObj.name : 'السيرة الذاتية المرفوعة مسبقاً'}</p>
-                        <p className="text-[10px] text-slate-400 font-bold">{cvFileObj ? `${(cvFileObj.size / 1024 / 1024).toFixed(2)} MB` : 'جاهزة للإرسال'}</p>
+                        <p className="text-xs font-black text-slate-800 dark:text-white truncate">{cvFileObj ? cvFileObj.name : 'السيرة الذاتية المرفوعة مسبقاً'}</p>
+                        <p className="text-[10px] text-slate-400 font-bold">{cvFileObj ? `${(cvFileObj.size / 1024 / 1024).toFixed(2)} MB` : 'جاهزة للإرسال — اضغط لاستبدالها'}</p>
                       </div>
                       {cvFileObj && (
                         <button
@@ -733,8 +929,8 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
                     </div>
                   ) : (
                     <>
-                      <div className="p-3 bg-white rounded-2xl shadow-sm text-slate-300 mb-3"><Paperclip size={24} /></div>
-                      <p className="text-xs font-bold text-slate-600">اضغط لرفع السيرة الذاتية</p>
+                      <div className="p-3 bg-white dark:bg-slate-900 rounded-2xl shadow-sm text-slate-300 mb-3"><Paperclip size={24} /></div>
+                      <p className="text-xs font-bold text-slate-600 dark:text-slate-300">اضغط لرفع السيرة الذاتية</p>
                       <p className="text-[10px] text-slate-400 font-medium mt-1">PDF, DOC, DOCX — الحد الأقصى 20 ميجابايت</p>
                     </>
                   )}
@@ -786,9 +982,10 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
           )}
 
           <button
+            type="button"
             onClick={handleSubmit}
             disabled={isApplying || isUploadingCv}
-            className={`w-full py-3.5 md:py-4 rounded-2xl font-black text-sm flex items-center justify-center gap-2.5 transition-all shadow-lg active:scale-[0.98] ${
+            className={`w-full py-3.5 md:py-4 rounded-2xl font-black text-sm flex items-center justify-center gap-2.5 transition-all shadow-lg active:scale-[0.98] cursor-pointer ${
               isApplying || isUploadingCv
                 ? 'bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed shadow-none'
                 : 'bg-gradient-to-r from-[#0a66c2] via-[#0052a3] to-[#003d7a] hover:brightness-110 text-white shadow-blue-500/25 hover:shadow-blue-500/40'
@@ -815,4 +1012,6 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
       </div>
     </motion.div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 };

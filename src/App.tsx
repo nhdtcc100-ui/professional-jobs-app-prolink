@@ -923,7 +923,7 @@ function App() {
     <div className="min-h-screen bg-[#f3f2ef] dark:bg-[#0d1117] text-slate-800 dark:text-slate-100 selection:bg-blue-100 dark:selection:bg-blue-900 font-sans transition-colors duration-500" dir="rtl">
       <IcyBackground />
 
-      {!showAdmin && (
+      {!showAdmin && !applyingJob && !isEditingApp && (
         <Navbar
           activeTab={activeTab} setActiveTab={setActiveTab}
           searchQuery={searchQuery} setSearchQuery={setSearchQuery}
@@ -1085,8 +1085,8 @@ function App() {
           )}
         </AnimatePresence>
 
-        {/* Left: Profile & Links */}
-        {activeTab !== 'messages' && (
+        {/* Left: Profile & Links (Home only) */}
+        {activeTab === 'home' && (
           <HomeSidebar
             appUser={appUser}
             setSelectedProfile={setSelectedProfile}
@@ -1095,8 +1095,8 @@ function App() {
           />
         )}
 
-        {/* Center: Feed Transmission */}
-        <div className={`${activeTab === 'messages' ? 'lg:col-span-12' : 'lg:col-span-6'} space-y-4`}>
+        {/* Center: Feed Transmission / Full-Width Secondary Pages */}
+        <div className={`${activeTab === 'home' ? 'lg:col-span-6' : 'lg:col-span-12'} space-y-4 min-w-0`}>
           <>
               {/* ⚡ Keep-Alive: Home Feed */}
               <div
@@ -1797,8 +1797,8 @@ function App() {
             </>
         </div>
 
-        {/* Right Column: Task Manager Card (Desktop & Tablet - Former Strategic Center position) */}
-        {activeTab !== 'messages' && (
+        {/* Right Column: Task Manager Card (Home only - Desktop) */}
+        {activeTab === 'home' && (
           <IntelligenceCenter 
             addToast={addToast} 
             setShowAdmin={setShowAdmin} 

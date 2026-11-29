@@ -171,7 +171,7 @@ export function MissionsView({
     try {
       let incomingRes = await (supabase as any)
         .from('job_applications')
-        .select('*, jobs(title, company, description, requirements), applicant:profiles!applicant_id(id, name, avatar_url, phone, email, location, title, bio, cv_url)')
+        .select('*, jobs(title, company, description, requirements), applicant:profiles!applicant_id(*)')
         .eq('employer_id', appUser.id)
         .order('created_at', { ascending: false });
 
@@ -186,23 +186,96 @@ export function MissionsView({
       const incoming = incomingRes.data;
 
       if (incoming) {
+        // 🛡️ Fallback batch fetch profiles if join failed or omitted full profile fields
+        const missingProfileIds = Array.from(new Set(
+          (incoming as any[])
+            .filter(a => a?.applicant_id && !a?.applicant)
+            .map(a => a.applicant_id)
+        ));
+        const fetchedProfilesMap: Record<string, any> = {};
+        if (missingProfileIds.length > 0) {
+          try {
+            const { data: profs } = await (supabase as any)
+              .from('profiles')
+              .select('*')
+              .in('id', missingProfileIds);
+            if (Array.isArray(profs)) {
+              profs.forEach((p: any) => { if (p?.id) fetchedProfilesMap[p.id] = p; });
+            }
+          } catch (_) {}
+        }
+
         setIncomingApplications((incoming as any[]).map((app: any) => {
           const job = app.jobs || jobs.find((j: any) => j.id === app.job_id);
-          const userProfile = app.applicant || allUsers.find((u: any) => u.id === app.applicant_id);
+          const cachedProfile = allUsers.find((u: any) => u.id === app.applicant_id) || {};
+          const userProfile: any = {
+            ...cachedProfile,
+            ...(fetchedProfilesMap[app.applicant_id] || {}),
+            ...(app.applicant || {}),
+          };
+          const rawAppData = app.applicant_data || {};
+          const mergedCvData: any = {
+            ...(userProfile?.cv_data || userProfile?.atsCV || {}),
+            ...(rawAppData.cv_data || rawAppData.atsCV || {}),
+          };
+          const resolvedWorks =
+            (Array.isArray(rawAppData.prevWorks) && rawAppData.prevWorks.length > 0 ? rawAppData.prevWorks : null) ||
+            (Array.isArray(rawAppData.workExperiences) && rawAppData.workExperiences.length > 0 ? rawAppData.workExperiences : null) ||
+            (Array.isArray(mergedCvData.workExperiences) && mergedCvData.workExperiences.length > 0 ? mergedCvData.workExperiences : null) ||
+            (Array.isArray(mergedCvData.prevWorks) && mergedCvData.prevWorks.length > 0 ? mergedCvData.prevWorks : null) ||
+            (Array.isArray(userProfile?.work_experiences) && userProfile.work_experiences.length > 0 ? userProfile.work_experiences : null) ||
+            (Array.isArray(userProfile?.workExperiences) && userProfile.workExperiences.length > 0 ? userProfile.workExperiences : null) ||
+            (Array.isArray(userProfile?.prevWorks) && userProfile.prevWorks.length > 0 ? userProfile.prevWorks : null) ||
+            [];
+          const resolvedSkills =
+            (Array.isArray(rawAppData.skills) ? (rawAppData.skills.length > 0 ? rawAppData.skills : null) : (typeof rawAppData.skills === 'string' && rawAppData.skills.trim() ? rawAppData.skills : null)) ||
+            (app.skills && (Array.isArray(app.skills) ? app.skills.length > 0 : Boolean(String(app.skills).trim())) ? app.skills : null) ||
+            (mergedCvData.skills && (Array.isArray(mergedCvData.skills) ? mergedCvData.skills.length > 0 : Boolean(mergedCvData.skills)) ? mergedCvData.skills : null) ||
+            userProfile?.skills ||
+            [];
+          const resolvedExp =
+            rawAppData.experience ||
+            app.experience ||
+            mergedCvData.experienceText ||
+            userProfile?.experience ||
+            '';
+          const resolvedEdu =
+            rawAppData.education ||
+            app.education ||
+            mergedCvData.educationText ||
+            userProfile?.education ||
+            '';
+          const resolvedLangs =
+            (Array.isArray(rawAppData.languages) && rawAppData.languages.length > 0 ? rawAppData.languages : null) ||
+            (Array.isArray(mergedCvData.languages) && mergedCvData.languages.length > 0 ? mergedCvData.languages : null) ||
+            userProfile?.languages ||
+            [];
+
           const applicantData = {
-            ...(userProfile || {}),
-            ...(app.applicant_data || {}),
-            name: app.applicant_data?.name || (userProfile as any)?.name || (userProfile as any)?.full_name || 'متقدم',
-            avatar: app.applicant_data?.avatar || userProfile?.avatar || (userProfile as any)?.avatar_url || null,
-            phone: app.applicant_data?.phone || userProfile?.phone || '',
-            email: app.applicant_data?.email || userProfile?.email || '',
-            location: app.applicant_data?.location || userProfile?.location || '',
-            title: app.applicant_data?.title || userProfile?.title || (userProfile as any)?.headline || '',
-            bio: app.applicant_data?.bio || userProfile?.bio || '',
-            cvUrl: app.cv_url || app.applicant_data?.cvUrl || userProfile?.cvUrl || (userProfile as any)?.cv_url || null,
+            ...userProfile,
+            ...rawAppData,
+            name: rawAppData.name || userProfile?.name || userProfile?.full_name || 'متقدم',
+            avatar: rawAppData.avatar || userProfile?.avatar || userProfile?.avatar_url || null,
+            phone: rawAppData.phone || mergedCvData.phone || userProfile?.phone || '',
+            email: rawAppData.email || mergedCvData.email || userProfile?.email || '',
+            location: rawAppData.location || mergedCvData.location || userProfile?.location || '',
+            title: rawAppData.title || mergedCvData.title || userProfile?.title || userProfile?.job_title || userProfile?.headline || '',
+            bio: rawAppData.bio || mergedCvData.summary || userProfile?.bio || '',
+            experience: resolvedExp,
+            education: resolvedEdu,
+            skills: resolvedSkills,
+            prevWorks: resolvedWorks,
+            workExperiences: resolvedWorks,
+            languages: resolvedLangs,
+            cv_data: Object.keys(mergedCvData).length > 0 ? mergedCvData : null,
+            cvUrl: app.cv_url || rawAppData.cvUrl || rawAppData.cv_url || userProfile?.cvUrl || userProfile?.cv_url || null,
           };
           return {
             ...app,
+            applicant: userProfile,
+            experience: resolvedExp,
+            education: resolvedEdu,
+            skills: resolvedSkills,
             applicant_data: applicantData,
             applicantName: applicantData.name,
             jobTitle: job?.title || 'وظيفة غير معروفة',
@@ -239,6 +312,22 @@ export function MissionsView({
           const employerCover = empUser?.coverUrl || (empUser as any)?.cover_url || job?.image_url || app.jobs?.image_url || null;
           // 🛡️ ضمان توفر بيانات الباحث عن عمل كاملة عند عرض تفاصيل الطلب المرسل (للمراجعة أو التعديل)
           const rawData = app.applicant_data || {};
+          const mergedSeekerCv = {
+            ...((appUser as any)?.cv_data || (appUser as any)?.atsCV || {}),
+            ...(rawData.cv_data || rawData.atsCV || {}),
+          };
+          const seekerWorks =
+            (Array.isArray(rawData.prevWorks) && rawData.prevWorks.length > 0 ? rawData.prevWorks : null) ||
+            (Array.isArray(rawData.workExperiences) && rawData.workExperiences.length > 0 ? rawData.workExperiences : null) ||
+            (Array.isArray(mergedSeekerCv.workExperiences) && mergedSeekerCv.workExperiences.length > 0 ? mergedSeekerCv.workExperiences : null) ||
+            (Array.isArray((appUser as any)?.work_experiences) && (appUser as any).work_experiences.length > 0 ? (appUser as any).work_experiences : null) ||
+            (Array.isArray((appUser as any)?.workExperiences) && (appUser as any).workExperiences.length > 0 ? (appUser as any).workExperiences : null) ||
+            [];
+          const seekerLangs =
+            (Array.isArray(rawData.languages) && rawData.languages.length > 0 ? rawData.languages : null) ||
+            (Array.isArray(mergedSeekerCv.languages) && mergedSeekerCv.languages.length > 0 ? mergedSeekerCv.languages : null) ||
+            (appUser as any)?.languages ||
+            [];
           const enrichedApplicantData = {
             ...rawData,
             name: rawData.name || appUser.name || (appUser as any).fullName || '',
@@ -249,9 +338,13 @@ export function MissionsView({
             title: rawData.title || appUser.title || (appUser as any).headline || '',
             industry: rawData.industry || appUser.industry || '',
             bio: rawData.bio || appUser.bio || '',
-            experience: rawData.experience || app.experience || rawData.cv_data?.experienceText || (appUser as any).experience || '',
-            education: rawData.education || app.education || rawData.cv_data?.educationText || (appUser as any).education || '',
-            skills: rawData.skills || app.skills || rawData.cv_data?.skills || appUser.skills || [],
+            experience: rawData.experience || app.experience || mergedSeekerCv.experienceText || (appUser as any).experience || '',
+            education: rawData.education || app.education || mergedSeekerCv.educationText || (appUser as any).education || '',
+            skills: rawData.skills || app.skills || mergedSeekerCv.skills || appUser.skills || [],
+            prevWorks: seekerWorks,
+            workExperiences: seekerWorks,
+            languages: seekerLangs,
+            cv_data: Object.keys(mergedSeekerCv).length > 0 ? mergedSeekerCv : null,
             cvUrl: app.cv_url || rawData.cvUrl || rawData.cv_url || (appUser as any).cvUrl || (appUser as any).cv_url || '',
           };
           return {
@@ -286,16 +379,38 @@ export function MissionsView({
         const row = payload.new || payload.old;
         const eventType = payload.eventType || payload.type;
 
-        // ⚡ تحديث فوري لحالة الطلبات المرسلة (للباحث عن عمل) بدون الانتظار لـ fetchApplications
+        // ⚡ تحديث فوري لحالة وبيانات الطلبات المرسلة (للباحث عن عمل) بدون الانتظار لـ fetchApplications
         if (eventType === 'UPDATE' && row?.applicant_id === appUser.id) {
           setSentApplications(prev => prev.map((a: any) =>
-            a.id === row.id ? { ...a, status: row.status ?? a.status } : a
+            a.id === row.id
+              ? {
+                  ...a,
+                  status: row.status ?? a.status,
+                  cover_letter: row.cover_letter ?? a.cover_letter,
+                  cv_url: row.cv_url ?? a.cv_url,
+                  experience: row.experience ?? a.experience,
+                  education: row.education ?? a.education,
+                  skills: row.skills ?? a.skills,
+                  applicant_data: row.applicant_data ? { ...(a.applicant_data || {}), ...row.applicant_data } : a.applicant_data,
+                }
+              : a
           ));
         }
-        // ⚡ تحديث فوري للطلبات الواردة (لصاحب العمل)
+        // ⚡ تحديث فوري للطلبات الواردة (لصاحب العمل) عند تقديم جديد أو تعديل الطلب
         if (eventType === 'UPDATE' && row?.employer_id === appUser.id) {
           setIncomingApplications(prev => prev.map((a: any) =>
-            a.id === row.id ? { ...a, status: row.status ?? a.status } : a
+            a.id === row.id
+              ? {
+                  ...a,
+                  status: row.status ?? a.status,
+                  cover_letter: row.cover_letter ?? a.cover_letter,
+                  cv_url: row.cv_url ?? a.cv_url,
+                  experience: row.experience ?? a.experience,
+                  education: row.education ?? a.education,
+                  skills: row.skills ?? a.skills,
+                  applicant_data: row.applicant_data ? { ...(a.applicant_data || {}), ...row.applicant_data } : a.applicant_data,
+                }
+              : a
           ));
         }
         // إعادة تحميل كاملة لتحديث البيانات المرتبطة
@@ -334,12 +449,21 @@ export function MissionsView({
     };
     window.addEventListener('prolink_application_status_changed', onStatusChanged);
 
-    // ⚡ تحديث فوري عند تعديل طلب التقديم في نفس الجلسة
+    // ⚡ تحديث فوري عند تعديل طلب التقديم في نفس الجلسة (للباحث وصاحب العمل)
     const onAppUpdated = (e: any) => {
       const updated = e.detail;
       if (updated?.id) {
-        setSentApplications(prev => prev.map(a => a.id === updated.id ? { ...a, ...updated } : a));
+        const mergeUpdated = (a: any) => a.id === updated.id
+          ? {
+              ...a,
+              ...updated,
+              applicant_data: { ...(a.applicant_data || {}), ...(updated.applicant_data || {}) },
+            }
+          : a;
+        setSentApplications(prev => prev.map(mergeUpdated));
+        setIncomingApplications(prev => prev.map(mergeUpdated));
       }
+      fetchApplications();
     };
     window.addEventListener('prolink_application_updated', onAppUpdated);
 
@@ -689,9 +813,14 @@ export function MissionsView({
     try {
       addToast('جاري إرسال طلبك... ⚡');
       const cvUrl = (appUser as any).cvUrl || (appUser as any).cv_url || '';
+      const quickWorks = (appUser as any).workExperiences || (appUser as any).work_experiences || (appUser as any).cv_data?.workExperiences || [];
+      const quickSkills = appUser.skills || (appUser as any).cv_data?.skills || [];
+      const quickExp = (appUser as any).experience || (appUser as any).cv_data?.experienceText || '';
+      const quickEdu = (appUser as any).education || (appUser as any).cv_data?.educationText || '';
+      const quickLangs = (appUser as any).languages || (appUser as any).cv_data?.languages || [];
       const { error } = await jobService.applyToJob(appUser.id, job.employer_id, {
         jobId: job.id,
-        skills: appUser.skills || [],
+        skills: quickSkills,
         cvUrl: cvUrl,
         applicantData: {
           name: appUser.name || (appUser as any).fullName || 'متقدم',
@@ -702,13 +831,40 @@ export function MissionsView({
           phone: (appUser as any).phone || '',
           bio: (appUser as any).bio || '',
           email: appUser.email || '',
+          skills: quickSkills,
+          experience: quickExp,
+          education: quickEdu,
+          prevWorks: quickWorks,
+          workExperiences: quickWorks,
+          languages: quickLangs,
+          cv_data: (appUser as any).cv_data || (appUser as any).cvData || null,
           cvUrl: cvUrl,
         },
-        experience: (appUser as any).experience || '',
-        education: (appUser as any).education || '',
+        experience: quickExp,
+        education: quickEdu,
         coverLetter: 'أرغب في التقديم عبر ملفي الشخصي.'
       });
       if (error) throw error;
+      if (job.employer_id && job.employer_id !== appUser.id) {
+        try {
+          await (supabase as any).from('notifications').insert({
+            user_id: job.employer_id,
+            from_id: appUser.id,
+            type: 'job_application',
+            target_id: job.id,
+            title: 'طلب توظيف جديد',
+            message: `تقدم ${appUser.name || 'مرشح'} لوظيفة ${job.title || 'شاغرة'}`,
+            read: false,
+            data: {
+              job_id: job.id,
+              job_title: job.title,
+              company: job.company,
+              applicant_id: appUser.id,
+              applicant_name: appUser.name || (appUser as any).fullName || '',
+            },
+          });
+        } catch (_) {}
+      }
       addToast('🚀 تم التقديم بنجاح!');
       setSelectedJobDetails(null);
       fetchApplications();

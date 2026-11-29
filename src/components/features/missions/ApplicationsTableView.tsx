@@ -278,24 +278,46 @@ function ApplicationsListViewContent({
   const [editExperience, setEditExperience] = useState('');
   const [editEducation, setEditEducation] = useState('');
   const [editPhone, setEditPhone] = useState('');
+  const [editCvFileObj, setEditCvFileObj] = useState<File | null>(null);
+  const [isUploadingEditCv, setIsUploadingEditCv] = useState(false);
   const [isSavingEdit, setIsSavingEdit] = useState(false);
+  const [editedAppsMap, setEditedAppsMap] = useState<Record<string, any>>({});
+  const [fetchedProfilesById, setFetchedProfilesById] = useState<Record<string, any>>({});
   const [appToDeleteId, setAppToDeleteId] = useState<string | null>(null);
   const [deletedAppIds, setDeletedAppIds] = useState<Set<string>>(new Set());
 
   const rawApps = Array.isArray(incomingApplications) ? incomingApplications : [];
-  const safeApps = rawApps.filter(a => a && !deletedAppIds.has(a.id));
+  const safeApps = rawApps
+    .filter(a => a && !deletedAppIds.has(a.id))
+    .map(a => editedAppsMap[a.id]
+      ? {
+          ...a,
+          ...editedAppsMap[a.id],
+          applicant_data: {
+            ...(a.applicant_data || {}),
+            ...(editedAppsMap[a.id]?.applicant_data || {}),
+          },
+        }
+      : a);
 
   const openEditModal = (app: any) => {
-    setEditingApp(app);
-    setEditCoverLetter(app.cover_letter || '');
-    setEditExperience(app.applicant_data?.experience || (app as any).experience || '');
-    setEditEducation(app.applicant_data?.education || (app as any).education || '');
-    setEditPhone(app.applicant_data?.phone || '');
+    const resolved = editedAppsMap[app.id] ? { ...app, ...editedAppsMap[app.id] } : app;
+    const data = resolved.applicant_data || {};
+    const cvData = data.cv_data || data.atsCV || {};
+    setEditingApp(resolved);
+    setEditCoverLetter(resolved.cover_letter || '');
+    setEditExperience(data.experience || resolved.experience || cvData.experienceText || appUser?.experience || '');
+    setEditEducation(data.education || resolved.education || cvData.educationText || appUser?.education || '');
+    setEditPhone(data.phone || appUser?.phone || '');
+    setEditCvFileObj(null);
+    setIsUploadingEditCv(false);
     if (setIsEditingApp) setIsEditingApp(true);
   };
 
   const closeEditModal = () => {
     setEditingApp(null);
+    setEditCvFileObj(null);
+    setIsUploadingEditCv(false);
     if (setIsEditingApp) setIsEditingApp(false);
   };
 
@@ -383,30 +405,113 @@ function ApplicationsListViewContent({
     }
   };
 
-  // Helper to reliably retrieve complete applicant profile (including seeker fallbacks when isSentView=true)
+  const normalizeWorkHistory = (rawWorks: any): any[] => {
+    let list = rawWorks;
+    if (typeof list === 'string') {
+      try { list = JSON.parse(list); } catch { list = []; }
+    }
+    if (!Array.isArray(list)) return [];
+    return list
+      .filter((w: any) => w && typeof w === 'object' && (w.company || w.companyName || w.role || w.title || w.position || w.tasks || w.description))
+      .map((w: any) => ({
+        company: w.company || w.companyName || '',
+        role: w.role || w.title || w.position || '',
+        period: w.period || w.duration || (w.startDate ? `${w.startDate}${w.endDate ? ` - ${w.endDate}` : ''}` : '') || w.hours || '',
+        hours: w.hours || '',
+        salary: w.salary || '',
+        tasks: w.tasks || w.description || w.summary || '',
+        skills: w.skills || '',
+      }));
+  };
+
+  const normalizeLanguages = (rawLangs: any): string[] => {
+    let list = rawLangs;
+    if (typeof list === 'string') {
+      try {
+        const parsed = JSON.parse(list);
+        list = Array.isArray(parsed) ? parsed : list.split(/[,،]/);
+      } catch {
+        list = list.split(/[,،]/);
+      }
+    }
+    if (!Array.isArray(list)) return [];
+    return list
+      .map((l: any) => {
+        if (typeof l === 'string') return l.trim();
+        if (l && typeof l === 'object') {
+          const name = l.name || l.language || l.title || '';
+          const level = l.level || l.proficiency || '';
+          return name ? (level ? `${name} (${level})` : name) : '';
+        }
+        return '';
+      })
+      .filter(Boolean);
+  };
+
+  // Helper to reliably retrieve complete applicant profile (employer view & seeker view)
   const resolveApplicant = (app: JobApplication) => {
-    const profile = (app as any).applicant || allUsers.find(u => u.id === app.applicant_id) || (isSentView ? appUser : null);
-    const data = app.applicant_data || {};
-    const cvData = (data as any).cv_data || (data as any).atsCV || {};
+    const cachedUser = allUsers.find(u => u.id === app.applicant_id);
+    const fetchedProfile = app.applicant_id ? fetchedProfilesById[app.applicant_id] : null;
+    const joinedProfile = (app as any).applicant;
+    const seekerFallback = isSentView ? appUser : null;
+    const profile: any = {
+      ...(cachedUser || {}),
+      ...(seekerFallback || {}),
+      ...(joinedProfile || {}),
+      ...(fetchedProfile || {}),
+    };
+    const data: any = app.applicant_data || {};
+    const appCvData: any = data.cv_data || data.atsCV || {};
+    const profileCvData: any = profile?.cv_data || profile?.atsCV || {};
+    const mergedCvData: any = { ...profileCvData, ...appCvData };
+
+    const appWorks = normalizeWorkHistory(data.prevWorks);
+    const appWorkExps = normalizeWorkHistory(data.workExperiences || (app as any).work_experiences);
+    const appCvWorks = normalizeWorkHistory(appCvData.workExperiences || appCvData.prevWorks || appCvData.experiences);
+    const profWorks = normalizeWorkHistory(profile?.prevWorks || profile?.work_experiences || profile?.workExperiences);
+    const profCvWorks = normalizeWorkHistory(profileCvData.workExperiences || profileCvData.prevWorks || profileCvData.experiences);
+    const workHistory = appWorks.length > 0 ? appWorks
+      : appWorkExps.length > 0 ? appWorkExps
+      : appCvWorks.length > 0 ? appCvWorks
+      : profWorks.length > 0 ? profWorks
+      : profCvWorks;
+
+    const rawSkills =
+      (Array.isArray(data.skills) ? (data.skills.length > 0 ? data.skills : null) : (typeof data.skills === 'string' && data.skills.trim() ? data.skills : null)) ||
+      ((app as any).skills && (Array.isArray((app as any).skills) ? (app as any).skills.length > 0 : Boolean(String((app as any).skills).trim())) ? (app as any).skills : null) ||
+      (mergedCvData.skills && (Array.isArray(mergedCvData.skills) ? mergedCvData.skills.length > 0 : Boolean(mergedCvData.skills)) ? mergedCvData.skills : null) ||
+      profile?.skills ||
+      [];
+
+    const languages = normalizeLanguages(data.languages || mergedCvData.languages || profile?.languages);
+    const experienceSummary =
+      data.experience ||
+      (app as any).experience ||
+      mergedCvData.experienceText ||
+      profile?.experience ||
+      (workHistory.length > 0
+        ? workHistory.map(w => `${w.role || ''}${w.company ? ` - ${w.company}` : ''}${w.period ? ` (${w.period})` : ''}`).filter(Boolean).join('\n')
+        : '');
+
     return {
-      ...(profile || {}),
+      ...profile,
       ...data,
       id: app.applicant_id || profile?.id || data.id,
-      name: data.name || (app as any).applicantName || profile?.name || (profile as any)?.full_name || 'متقدم',
-      avatar: data.avatar || profile?.avatar || (profile as any)?.avatar_url || '',
-      phone: data.phone || cvData.phone || profile?.phone || '',
-      email: data.email || cvData.email || profile?.email || '',
-      location: data.location || cvData.location || profile?.location || '',
-      title: data.title || cvData.title || profile?.title || (profile as any)?.job_title || (profile as any)?.headline || '',
-      bio: data.bio || cvData.summary || profile?.bio || '',
-      experience: data.experience || (app as any).experience || cvData.experienceText || (profile as any)?.experience || '',
-      education: data.education || (app as any).education || cvData.educationText || (profile as any)?.education || '',
-      skills: (Array.isArray(data.skills) && data.skills.length > 0 ? data.skills : null) ||
-              ((app as any).skills && (Array.isArray((app as any).skills) ? (app as any).skills.length > 0 : Boolean((app as any).skills)) ? (app as any).skills : null) ||
-              cvData.skills ||
-              profile?.skills ||
-              [],
-      cvUrl: app.cv_url || data.cvUrl || data.cv_url || profile?.cvUrl || (profile as any)?.cv_url || '',
+      name: data.name || (app as any).applicantName || profile?.name || profile?.full_name || 'متقدم',
+      avatar: data.avatar || profile?.avatar || profile?.avatar_url || '',
+      phone: data.phone || mergedCvData.phone || profile?.phone || '',
+      email: data.email || mergedCvData.email || profile?.email || '',
+      location: data.location || mergedCvData.location || profile?.location || '',
+      title: data.title || mergedCvData.title || profile?.title || profile?.job_title || profile?.headline || '',
+      bio: data.bio || mergedCvData.summary || profile?.bio || '',
+      experience: experienceSummary,
+      education: data.education || (app as any).education || mergedCvData.educationText || profile?.education || '',
+      skills: rawSkills,
+      prevWorks: workHistory,
+      workHistory,
+      languages,
+      cv_data: mergedCvData,
+      cvUrl: app.cv_url || data.cvUrl || data.cv_url || profile?.cvUrl || profile?.cv_url || '',
     };
   };
 
@@ -513,6 +618,43 @@ function ApplicationsListViewContent({
 
     return matchesSearch && matchesStatus;
   });
+
+  // 🔍 جلب البروفايل الكامل للمتقدم عند عرض الطلبات الواردة لصاحب العمل لضمان عرض كافة الخبرات والأعمال واللغات
+  useEffect(() => {
+    if (isSentView) return;
+    const idsToFetch = new Set<string>();
+    const currentApp = selectedAppIndex !== null ? filteredApps[selectedAppIndex] : null;
+    if (currentApp?.applicant_id && !fetchedProfilesById[currentApp.applicant_id]) {
+      idsToFetch.add(currentApp.applicant_id);
+    }
+    if (idsToFetch.size === 0 && safeApps.length > 0) {
+      safeApps.slice(0, 20).forEach(a => {
+        if (a?.applicant_id && !fetchedProfilesById[a.applicant_id]) {
+          const ap = (a as any).applicant;
+          if (!ap || (ap.cv_data === undefined && ap.work_experiences === undefined && ap.experience === undefined)) {
+            idsToFetch.add(a.applicant_id);
+          }
+        }
+      });
+    }
+    if (idsToFetch.size === 0) return;
+    let active = true;
+    (async () => {
+      try {
+        const { data } = await (supabase as any)
+          .from('profiles')
+          .select('*')
+          .in('id', Array.from(idsToFetch));
+        if (!active || !Array.isArray(data) || data.length === 0) return;
+        setFetchedProfilesById(prev => {
+          const next = { ...prev };
+          data.forEach((p: any) => { if (p?.id) next[p.id] = p; });
+          return next;
+        });
+      } catch (_) {}
+    })();
+    return () => { active = false; };
+  }, [isSentView, selectedAppIndex, safeApps.length]);
 
   const selectedApp = selectedAppIndex !== null && filteredApps[selectedAppIndex] ? filteredApps[selectedAppIndex] : null;
 
@@ -837,6 +979,44 @@ function ApplicationsListViewContent({
                                 </div>
                               )}
 
+                              {/* 💼 Compact Experience & Skills Summary for Employer Card */}
+                              {!isSentView && (() => {
+                                const cardSkills = Array.isArray(resolved.skills)
+                                  ? resolved.skills
+                                  : typeof resolved.skills === 'string'
+                                    ? resolved.skills.split(/[,،]/).map((s: string) => s.trim()).filter(Boolean)
+                                    : [];
+                                const hasExp = Boolean(resolved.experience) || (resolved.workHistory && resolved.workHistory.length > 0);
+                                if (!hasExp && cardSkills.length === 0) return null;
+                                return (
+                                  <div className="mb-2 space-y-1.5">
+                                    {hasExp && (
+                                      <p className="text-[10px] font-bold text-slate-600 dark:text-slate-300 line-clamp-1 flex items-center gap-1">
+                                        <Sparkles size={10} className="text-amber-500 shrink-0" />
+                                        <span className="truncate">
+                                          {resolved.workHistory?.length > 0 ? `(${resolved.workHistory.length} خبرات عملية) ` : ''}
+                                          {resolved.experience || (resolved.workHistory?.[0] ? `${resolved.workHistory[0].role || ''} - ${resolved.workHistory[0].company || ''}` : '')}
+                                        </span>
+                                      </p>
+                                    )}
+                                    {cardSkills.length > 0 && (
+                                      <div className="flex flex-wrap gap-1">
+                                        {cardSkills.slice(0, 3).map((sk: any, i: number) => (
+                                          <span key={i} className="px-2 py-0.5 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-md text-[9px] font-black border border-slate-200/70 dark:border-slate-700/70">
+                                            {String(sk).trim()}
+                                          </span>
+                                        ))}
+                                        {cardSkills.length > 3 && (
+                                          <span className="px-1.5 py-0.5 text-[9px] font-black text-blue-600 dark:text-blue-400">
+                                            +{cardSkills.length - 3}
+                                          </span>
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })()}
+
                               {/* ⭐ Star Rating - Employer view only */}
                               {!isSentView && (
                                 <div className="flex items-center gap-0.5 mb-2">
@@ -1068,17 +1248,18 @@ function ApplicationsListViewContent({
         </AnimatePresence>
       </div>
 
-      {/* Details Full Page Feed with Snap Scrolling */}
-      <AnimatePresence>
-        {selectedAppIndex !== null && filteredApps.length > 0 && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.15 }}
-            className="fixed inset-0 h-[100dvh] max-h-[100dvh] z-[300] bg-slate-950 text-slate-800 dark:text-white flex flex-col overflow-hidden"
-            dir="rtl"
-          >
+      {/* Details Full Page Feed with Snap Scrolling — Portaled above Navbar & MobileNav */}
+      {typeof document !== 'undefined' && createPortal(
+        <AnimatePresence>
+          {selectedAppIndex !== null && filteredApps.length > 0 && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.15 }}
+              className="fixed inset-0 h-[100dvh] max-h-[100dvh] z-[300] bg-slate-950 text-slate-800 dark:text-white flex flex-col overflow-hidden"
+              dir="rtl"
+            >
             {/* ── Top Bar with Counter, Back & Prev/Next ── */}
             <div
               className="shrink-0 relative z-30 flex items-center justify-between px-3 md:px-6 py-2.5 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border-b border-slate-200 dark:border-slate-800 shadow-sm gap-2"
@@ -1448,43 +1629,61 @@ function ApplicationsListViewContent({
                               </p>
                             </div>
                           )}
+                          {resolved.languages && resolved.languages.length > 0 && (
+                            <div className="pt-3 border-t border-slate-100 dark:border-slate-800">
+                              <span className="block text-[9px] font-black text-emerald-600 dark:text-emerald-400 uppercase tracking-widest mb-1.5 flex items-center gap-2">
+                                <Globe size={11} /> اللغات
+                              </span>
+                              <div className="flex flex-wrap gap-1.5">
+                                {resolved.languages.map((lang: string, i: number) => (
+                                  <span key={i} className="px-2.5 py-1 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800/40 rounded-lg text-[10px] font-black">
+                                    {lang}
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                          )}
                         </div>
                         {resolved.skills && (Array.isArray(resolved.skills) ? resolved.skills.length > 0 : Boolean(resolved.skills)) && (
                           <div className="flex flex-wrap gap-2 px-1">
                             {(Array.isArray(resolved.skills)
                               ? resolved.skills
                               : typeof resolved.skills === 'string'
-                                ? resolved.skills.split(',')
+                                ? resolved.skills.split(/[,،]/)
                                 : []
-                            ).map((s: any, i: number) => (
+                            ).filter((s: any) => String(s).trim()).map((s: any, i: number) => (
                               <span key={i} className="px-3 py-1.5 bg-slate-900 dark:bg-white text-white dark:text-slate-900 rounded-xl text-[10px] font-black shadow-md">{String(s).trim()}</span>
                             ))}
                           </div>
                         )}
                       </section>
 
-                      {/* 🏢 Previous Works */}
-                      {Array.isArray(app.applicant_data?.prevWorks) && app.applicant_data.prevWorks.length > 0 && (
+                      {/* 🏢 Detailed Work History (Shown to both Employer & Seeker from all profile/application sources) */}
+                      {Array.isArray(resolved.workHistory) && resolved.workHistory.length > 0 && (
                         <section className="space-y-3">
                           <h4 className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest flex items-center gap-2 px-1">
                             <Briefcase size={14} className="text-emerald-600 dark:text-emerald-400" />
-                            سجل الخبرات العملية التفصيلي
+                            سجل الخبرات العملية التفصيلي ({resolved.workHistory.length})
                           </h4>
                           <div className="space-y-3">
-                            {app.applicant_data.prevWorks.map((work: any, idx: number) => (
+                            {resolved.workHistory.map((work: any, idx: number) => (
                               <div key={idx} className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200/80 dark:border-slate-800 shadow-sm relative overflow-hidden">
                                 <div className="absolute top-0 right-0 w-1 h-full bg-blue-500" />
                                 <div className="flex items-start gap-3 mb-3 pr-3">
                                   <span className="w-7 h-7 rounded-lg bg-blue-600 text-white flex items-center justify-center text-[11px] font-black shrink-0">{idx + 1}</span>
-                                  <div>
-                                    <h5 className="text-sm font-black text-slate-800 dark:text-white">{work?.company || work?.companyName || '-'}</h5>
-                                    <p className="text-xs font-bold text-blue-600 dark:text-blue-400">{work?.role || work?.title || '-'}</p>
+                                  <div className="min-w-0">
+                                    <h5 className="text-sm font-black text-slate-800 dark:text-white">{work?.company || work?.companyName || 'جهة عمل'}</h5>
+                                    <p className="text-xs font-bold text-blue-600 dark:text-blue-400">{work?.role || work?.title || 'مسمى وظيفي'}</p>
                                   </div>
                                 </div>
-                                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed bg-slate-50 dark:bg-slate-800 p-3 rounded-xl pr-3">{work?.tasks || '-'}</p>
-                                <div className="flex gap-3 mt-3 pr-3">
-                                  {work?.salary && <span className="text-[10px] text-slate-500 font-bold">💰 {work.salary}</span>}
-                                  {work?.hours && <span className="text-[10px] text-slate-500 font-bold">⏰ {work.hours}</span>}
+                                {work?.tasks && (
+                                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed bg-slate-50 dark:bg-slate-800 p-3 rounded-xl pr-3 whitespace-pre-wrap">{work.tasks}</p>
+                                )}
+                                <div className="flex flex-wrap gap-3 mt-3 pr-3">
+                                  {work?.period && <span className="text-[10px] text-slate-500 dark:text-slate-400 font-bold">📅 {work.period}</span>}
+                                  {work?.hours && work.hours !== work?.period && <span className="text-[10px] text-slate-500 dark:text-slate-400 font-bold">⏰ {work.hours}</span>}
+                                  {work?.salary && <span className="text-[10px] text-slate-500 dark:text-slate-400 font-bold">💰 {work.salary}</span>}
+                                  {work?.skills && <span className="text-[10px] text-blue-600 dark:text-blue-400 font-bold">⚡ {work.skills}</span>}
                                 </div>
                               </div>
                             ))}
@@ -1862,7 +2061,9 @@ function ApplicationsListViewContent({
             </div>
           </motion.div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>,
+      document.body
+      )}
 
       <EmployeeOnboardingModal
         show={showOnboarding}
@@ -1901,19 +2102,22 @@ function ApplicationsListViewContent({
             setApplyingJob={(j) => { if (!j) closeEditModal(); }}
             cvCoverLetter={editCoverLetter}
             setCvCoverLetter={setEditCoverLetter}
-            cvFileObj={null}
-            setCvFileObj={() => {}}
+            cvFileObj={editCvFileObj}
+            setCvFileObj={setEditCvFileObj}
             cvExperience={editExperience}
             setCvExperience={setEditExperience}
             cvEducation={editEducation}
             setCvEducation={setEditEducation}
             isApplying={isSavingEdit}
             setIsApplying={setIsSavingEdit}
-            isUploadingCv={false}
-            setIsUploadingCv={() => {}}
+            isUploadingCv={isUploadingEditCv}
+            setIsUploadingCv={setIsUploadingEditCv}
             addToast={addToast}
             editingApplication={editingApp}
-            onEditSaved={() => {
+            onEditSaved={(updatedApp?: any) => {
+              if (updatedApp && editingApp?.id) {
+                setEditedAppsMap(prev => ({ ...prev, [editingApp.id]: updatedApp }));
+              }
               closeEditModal();
               if ((window as any).refreshApplications) (window as any).refreshApplications();
             }}
