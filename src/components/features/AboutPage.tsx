@@ -105,27 +105,9 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onBack, appUser, initialTa
         return memIds;
       }
 
-      // 2. فحص قاعدة البيانات بالبريد، الهاتف، والصلاحيات
-      const { data } = await (supabase as any)
-        .from("profiles")
-        .select("id, role, is_admin, phone, email")
-        .or(`is_admin.eq.true,role.eq.admin,role.eq.superadmin,phone.eq.${SUPPORT_PHONE},phone.eq.${SUPPORT_PHONE_2}`);
-      if (data && data.length > 0) {
+      const { data } = await (supabase as any).rpc('prolink_list_admin_ids');
+      if (Array.isArray(data) && data.length > 0) {
         const ids: string[] = data.map((p: any) => p.id).filter(Boolean);
-        if (ids.length > 0) {
-          setAdminId(ids[0]);
-          return ids;
-        }
-      }
-
-      // 3. احتياط: أول حساب مسجل في المنصة
-      const { data: firstProfiles } = await (supabase as any)
-        .from("profiles")
-        .select("id")
-        .order("created_at", { ascending: true })
-        .limit(2);
-      if (firstProfiles && firstProfiles.length > 0) {
-        const ids = firstProfiles.map((p: any) => p.id).filter(Boolean);
         if (ids.length > 0) {
           setAdminId(ids[0]);
           return ids;

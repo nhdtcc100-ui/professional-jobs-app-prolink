@@ -255,10 +255,7 @@ export function ModernProfileView({
     if (isMe || !targetUserId) return;
     let active = true;
     (supabase as any)
-      .from('profiles')
-      .select('name, title, display_title, bio, location, phone, website, cv_url, avatar_url, cover_url')
-      .eq('id', targetUserId)
-      .maybeSingle()
+      .rpc('prolink_get_profile', { p_user_id: targetUserId })
       .then(({ data }: any) => {
         if (!active || !data) return;
         if (data.name) setName(data.name);

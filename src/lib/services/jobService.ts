@@ -82,13 +82,16 @@ export const jobService = {
               // Non-blocking quick role check (RLS also strictly protects this on the server)
               if (data.employer_id) {
                 try {
-                  const r: any = await withTimeout(
-                    supabase.from('profiles').select('id, role, is_admin').eq('id', data.employer_id).maybeSingle(),
-                    1500,
-                    'postJob.roleCheck'
-                  );
+                  const [r, adminResult]: any = await Promise.all([
+                    withTimeout(
+                      supabase.from('profiles').select('id, role').eq('id', data.employer_id).maybeSingle(),
+                      1500,
+                      'postJob.roleCheck'
+                    ),
+                    supabase.rpc('prolink_is_admin'),
+                  ]);
                   const profile = r?.data ?? null;
-                  if (profile && !profile.is_admin && (profile.role === 'seeker' || profile.role === 'باحث')) {
+                  if (profile && !adminResult.data && (profile.role === 'seeker' || profile.role === 'باحث')) {
                     return { data: null, error: { message: 'نشر الوظائف مخصص لأصحاب العمل والمؤسسات فقط 🚫' } };
                   }
                 } catch (e) {

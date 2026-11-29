@@ -27,5 +27,7 @@ npm_backup
 tsc_errors.txt
 extracted_*.json
 tests/load/reports/
+tests/playwright/reports/
+playwright-report/
 *.json.bak
 scratch/

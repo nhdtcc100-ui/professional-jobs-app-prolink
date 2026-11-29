@@ -1,6 +1,6 @@
 import { revealTheme } from '../lib/motion/transitions';
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
-import { supabase } from '../lib/supabase';
+import { AUTH_STORAGE_KEY, supabase } from '../lib/supabase';
 import { AppUser, Post, Job, AppConnection, AppNotification } from '../types';
 import { authService, postService, jobService, networkService, profileService } from '../lib/services';
 import { callService } from '../lib/services/callService';
@@ -34,6 +34,9 @@ interface AppContextType {
   
   // Data State
   posts: Post[];
+  hasMorePosts: boolean;
+  isLoadingMorePosts: boolean;
+  loadMorePosts: () => Promise<number>;
   jobs: Job[];
   allUsers: AppUser[];
   connections: AppConnection[];
@@ -286,13 +289,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [loading, setLoading] = useState<boolean>(() => {
     try {
+      const hasStoredSession = Boolean(localStorage.getItem(AUTH_STORAGE_KEY));
       const cached = localStorage.getItem('prolink_cached_user');
-      if (!cached) return true;
-      const parsed = JSON.parse(cached);
-      // ✅ Show loading if cached user has no valid role (need to fetch from DB)
-      return !parsed?.role || !['seeker', 'employer', 'freelancer'].includes(parsed.role);
-    } catch (e) {
-      return true;
+      const parsed = cached ? JSON.parse(cached) : null;
+      const hasCachedRole = parsed?.role && ['seeker', 'employer', 'freelancer'].includes(parsed.role);
+      if (hasCachedRole) return false;
+      if (localStorage.getItem('prolink_guest_mode') === 'true' && !hasStoredSession) return false;
+      const hasAuthCallback = window.location.hash.includes('access_token=')
+        || new URLSearchParams(window.location.search).has('code');
+      return hasStoredSession || hasAuthCallback;
+    } catch {
+      return false;
     }
   });
 
@@ -352,6 +359,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return del.length ? arr.filter(p => !del.includes(p.id)) : arr;
     } catch { return []; }
   });
+  const [hasMorePosts, setHasMorePosts] = useState(false);
+  const [isLoadingMorePosts, setIsLoadingMorePosts] = useState(false);
+  const postsCursorRef = useRef<string | null>(null);
+  const isLoadingMorePostsRef = useRef(false);
 
   const [jobs, setJobsRaw] = useState<Job[]>(() => {
     try {
@@ -1210,6 +1221,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
 
         setPosts(filteredPosts as any);
+        const postDates = (postsRes.data as any[])
+          .map(p => p.created_at)
+          .filter((value): value is string => typeof value === 'string' && !Number.isNaN(Date.parse(value)))
+          .sort();
+        postsCursorRef.current = postDates[0] || null;
+        setHasMorePosts((postsRes.data as any[]).length >= 50);
         // ✅ Cache posts in localStorage for instant load next time
         try { localStorage.setItem('prolink_cached_posts', JSON.stringify(filteredPosts.slice(0, 60))); } catch {}
       }
@@ -1373,6 +1390,65 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       isFetchingAllData.current = false;
     }
   };
+
+  const loadMorePosts = useCallback(async (): Promise<number> => {
+    const cursor = postsCursorRef.current;
+    if (!cursor || !hasMorePosts || isLoadingMorePostsRef.current) return 0;
+
+    isLoadingMorePostsRef.current = true;
+    setIsLoadingMorePosts(true);
+    try {
+      const { data, error } = await postService.fetchPostsBefore(cursor, 20);
+      if (error || !data?.length) {
+        setHasMorePosts(false);
+        return 0;
+      }
+
+      const deletedIds = getDeletedPostIds();
+      const mapped = (data as any[])
+        .filter(p => !deletedIds.has(p.id))
+        .map(p => ({
+          ...p,
+          authorName: p.author_name,
+          authorAvatar: p.author_avatar,
+          authorId: p.author_id,
+          authorTitle: p.author_title || '',
+          likesCount: p.likes_count || 0,
+          dislikesCount: p.dislikes_count || 0,
+          created_at: p.created_at,
+          timestamp: { toDate: () => new Date(p.created_at) },
+          imageUrl: p.image_url,
+          videoUrl: p.video_url || null,
+          is_pro_post: p.author_name?.includes('Pro') || false,
+          isEcho: p.is_echo || false,
+          originalPostId: p.original_post_id || null,
+          originalAuthorName: p.original_author_name || null,
+          originalAuthorAvatar: p.original_author_avatar || null,
+          originalContent: p.original_content || null,
+        })) as Post[];
+
+      setPosts(prev => {
+        const existingIds = new Set(prev.map(p => p.id));
+        const next = [...prev, ...mapped.filter(p => !existingIds.has(p.id))];
+        try { localStorage.setItem('prolink_cached_posts', JSON.stringify(next.slice(0, 60))); } catch {}
+        return next;
+      });
+
+      const dates = (data as any[])
+        .map(p => p.created_at)
+        .filter((value): value is string => typeof value === 'string' && !Number.isNaN(Date.parse(value)))
+        .sort();
+      if (dates[0]) postsCursorRef.current = dates[0];
+      setHasMorePosts(data.length === 20);
+      return mapped.length;
+    } catch (error) {
+      console.warn('[AppContext] Load more posts failed:', error);
+      return 0;
+    } finally {
+      isLoadingMorePostsRef.current = false;
+      setIsLoadingMorePosts(false);
+    }
+  }, [hasMorePosts]);
 
   // ─── Guest Mode Auto-fetch ──────────────────────────────────────────────────
   useEffect(() => {
@@ -1620,7 +1696,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const handleAcceptSync = async (notif: AppNotification) => {
     if (notif.fromId) {
-      supabase.from('profiles').select('*').eq('id', notif.fromId).maybeSingle().then(({ data: prof }) => {
+      supabase.rpc('prolink_get_profile', { p_user_id: notif.fromId }).then(({ data: prof }) => {
         if (prof) {
           const mapped = mapProfile(prof);
           setAllUsers(prev => [...prev.filter(x => x.id !== notif.fromId), mapped]);
@@ -1667,7 +1743,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const conn = connections.find(c => c.id === connId);
     const otherUserId = conn ? (conn.requesterId === appUser?.id ? conn.recipientId : conn.requesterId) : undefined;
     if (otherUserId) {
-      supabase.from('profiles').select('*').eq('id', otherUserId).maybeSingle().then(({ data: prof }) => {
+      supabase.rpc('prolink_get_profile', { p_user_id: otherUserId }).then(({ data: prof }) => {
         if (prof) {
           const mapped = mapProfile(prof);
           setAllUsers(prev => [...prev.filter(x => x.id !== otherUserId), mapped]);
@@ -1911,12 +1987,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const toggleProRank = async () => {
     if (user && appUser) {
+      if (!isUserAdmin(appUser)) {
+        addToast('ترقية العضوية تتطلب موافقة الإدارة', 'info');
+        return;
+      }
       try {
         const { error } = await profileService.toggleProStatus(user.id, appUser.isPro);
         if (error) throw error;
         setAppUser({ ...appUser, isPro: !appUser.isPro });
         addToast("تم تحديث حالة العضوية");
-      } catch (e) { console.error(e); }
+      } catch (e) {
+        console.error(e);
+        addToast('تعذر تحديث العضوية', 'error');
+      }
     }
   };
 
@@ -2451,30 +2534,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             });
           }
         })
-        // 2. Profiles
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, payload => {
-          const p = payload.new as any;
-          if (p && p.id) {
-            setAllUsers(prev => prev.map(u => u.id === p.id ? mapProfile(p) : u));
-            setAppUserRaw(current => {
-              if (current && current.id === p.id) {
-                const mapped = mapProfile(p);
-                try {
-                  localStorage.setItem('prolink_cached_user', JSON.stringify(mapped));
-                  if (current.role !== mapped.role) {
-                    localStorage.removeItem('prolink_pending_role_req');
-                    window.dispatchEvent(new CustomEvent('prolink_role_updated', {
-                      detail: { role: mapped.role, status: 'approved' }
-                    }));
-                  }
-                } catch (_) {}
-                return mapped;
-              }
-              return current;
-            });
-          }
-        })
-        // 3. Jobs (Realtime Live Insert, Update, Delete)
+        // 2. Jobs (Realtime Live Insert, Update, Delete)
         .on('postgres_changes', { event: '*', schema: 'public', table: 'jobs' }, payload => {
           if (payload.eventType === 'DELETE') {
             const oldId = (payload.old as any)?.id;
@@ -2673,7 +2733,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     appUser: isGuestMode ? null : appUser,
     loading, needsRole, authLoading, authMode, setAuthMode,
     pendingEmailVerification, setPendingEmailVerification,
-    posts: effectivePosts, jobs: effectiveJobs, allUsers: effectiveAllUsers, connections, seenConnectionIds, setSeenConnectionIds,
+    posts: effectivePosts, hasMorePosts, isLoadingMorePosts, loadMorePosts, jobs: effectiveJobs, allUsers: effectiveAllUsers, connections, seenConnectionIds, setSeenConnectionIds,
     notifications, readNotifIds, setReadNotifIds, readNotifTimestamps,
     messages: effectiveMessages, isMockEnabled, readMessageIds, readChatSenders, reports, myGroups,
     unreadMessagesCount, pendingRequestsCount, unreadNotificationsCount,

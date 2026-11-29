@@ -80,7 +80,7 @@ export const HomeServicesSection: React.FC<HomeServicesSectionProps> = ({
       let query = (supabase as any)
         .from('profiles')
         .select(
-          'id, name, avatar_url, title, specialty, location, is_available, role, is_pro, display_title, bio, is_active, phone, website, cv_url',
+          'id, name, avatar_url, title, specialty, location, is_available, role, is_pro, display_title, bio, is_active, website',
           { count: 'exact' }
         )
         .eq('role', 'freelancer')

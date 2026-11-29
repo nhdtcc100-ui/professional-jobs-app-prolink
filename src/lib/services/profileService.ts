@@ -22,7 +22,7 @@ export const profileService = {
     try {
       const response = await supabase
         .from('profiles')
-        .select('*')
+        .select('id, name, avatar_url, cover_url, role, title, display_title, specialty, company_name, bio, location, skills, is_pro, is_available, open_to, is_active, created_at, website')
         .limit(limit);
       
       if (response.error) {
@@ -211,7 +211,7 @@ export const profileService = {
   },
 
   async getProfileById(userId: string) {
-    return supabase.from('profiles').select('*').eq('id', userId).single();
+    return supabase.rpc('prolink_get_profile', { p_user_id: userId });
   },
 
   /**
@@ -264,7 +264,11 @@ export const profileService = {
     // ✅ [SECURITY FIX MED-2] Defense-in-depth: explicitly block privilege-escalation fields.
     // Even though RLS on Supabase prevents is_admin changes at the DB level,
     // we reject them here too to enforce the principle of least privilege.
-    const FORBIDDEN_FIELDS = ['is_admin', 'isAdmin', 'id', 'email'];
+    const FORBIDDEN_FIELDS = [
+      'is_admin', 'isAdmin', 'id', 'email', 'has_support_access', 'hasSupportAccess',
+      'has_erp_access', 'hasErpAccess', 'has_calls_access', 'hasCallsAccess',
+      'is_active', 'is_pro', 'account_type'
+    ];
     for (const field of FORBIDDEN_FIELDS) {
       if (updates[field] !== undefined) {
         console.warn(`[Security] Blocked attempt to update forbidden field: '${field}'. This field cannot be changed by the client.`);
@@ -394,16 +398,13 @@ export const profileService = {
             'apikey': supabaseAnonKey,
             'Authorization': `Bearer ${token}`,
             'Content-Type': 'application/json',
-            'Prefer': 'return=representation',
+            'Prefer': 'return=minimal',
           },
           body: JSON.stringify(safeDbUpdates),
         });
 
         if (res.ok) {
-          const rows = await res.json().catch(() => []);
-          if (Array.isArray(rows) && rows.length > 0) {
-            result = { data: rows, error: null };
-          }
+          result = { data: [{ id: userId }], error: null };
           break;
         }
 
@@ -466,7 +467,11 @@ export const profileService = {
   },
 
   async toggleProStatus(userId: string, currentStatus: boolean) {
-    return supabase.from('profiles').update({ is_pro: !currentStatus }).eq('id', userId);
+    return supabase.rpc('prolink_set_user_access', {
+      p_user_id: userId,
+      p_field: 'is_pro',
+      p_value: !currentStatus,
+    });
   },
 
   /**
@@ -516,7 +521,7 @@ export const profileService = {
 
       // إرسال إشعار للإدارة في جدول notifications ليظهر فوراً للأدمن
       try {
-        const { data: admins } = await supabase.from('profiles').select('id').eq('is_admin', true);
+        const { data: admins } = await supabase.rpc('prolink_list_admin_ids');
         const adminIds = (admins || []).map((a: any) => a.id).filter(Boolean);
         if (adminIds.length) {
           await supabase.from('notifications').insert(adminIds.map((adminId: string) => ({

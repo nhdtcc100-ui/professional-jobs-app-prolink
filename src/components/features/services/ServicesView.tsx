@@ -283,7 +283,7 @@ export const ServicesView: React.FC<ServicesViewProps> = ({ appUser, onUserClick
     try {
       let query = (supabase as any)
         .from('profiles')
-        .select('id, name, avatar_url, title, specialty, location, is_available, role, is_pro, display_title, bio, is_active, phone, website, cv_url', { count: 'exact' })
+        .select('id, name, avatar_url, title, specialty, location, is_available, role, is_pro, display_title, bio, is_active, website', { count: 'exact' })
         .in('role', ['freelancer', 'seeker', 'job_seeker'])
         .not('is_active', 'eq', false)
         .order('is_available', { ascending: false })

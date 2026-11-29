@@ -666,10 +666,10 @@ function ApplicationsListViewContent({
     let active = true;
     (async () => {
       try {
-        const { data } = await (supabase as any)
-          .from('profiles')
-          .select('*')
-          .in('id', Array.from(idsToFetch));
+        const results = await Promise.all(
+          Array.from(idsToFetch).map(id => (supabase as any).rpc('prolink_get_profile', { p_user_id: id }))
+        );
+        const data = results.map((result: any) => result.data).filter(Boolean);
         if (!active || !Array.isArray(data) || data.length === 0) return;
         setFetchedProfilesById(prev => {
           const next = { ...prev };

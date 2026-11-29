@@ -171,7 +171,7 @@ export function MissionsView({
     try {
       let incomingRes = await (supabase as any)
         .from('job_applications')
-        .select('*, jobs(title, company, description, requirements), applicant:profiles!applicant_id(*)')
+        .select('*, jobs(title, company, description, requirements)')
         .eq('employer_id', appUser.id)
         .order('created_at', { ascending: false });
 
@@ -195,13 +195,12 @@ export function MissionsView({
         const fetchedProfilesMap: Record<string, any> = {};
         if (missingProfileIds.length > 0) {
           try {
-            const { data: profs } = await (supabase as any)
-              .from('profiles')
-              .select('*')
-              .in('id', missingProfileIds);
-            if (Array.isArray(profs)) {
-              profs.forEach((p: any) => { if (p?.id) fetchedProfilesMap[p.id] = p; });
-            }
+            const profileResults = await Promise.all(
+              missingProfileIds.map(id => (supabase as any).rpc('prolink_get_profile', { p_user_id: id }))
+            );
+            profileResults.forEach(({ data: profile }: any) => {
+              if (profile?.id) fetchedProfilesMap[profile.id] = profile;
+            });
           } catch (_) {}
         }
 
@@ -941,7 +940,7 @@ export function MissionsView({
       {/* ── JOBS TAB ── */}
       <AnimatePresence mode="wait">
         {mainTab === 'jobs' && (
-          <motion.div key="jobs" initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -10 }} className="space-y-4">
+          <motion.div key="jobs" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} className="space-y-4">
             {/* Sub-tabs (Tailored per User Role — Employer / Recruiter vs Job Seeker) */}
             {(() => {
               // ✅ Single source of truth — seekers always blocked
@@ -1065,12 +1064,11 @@ export function MissionsView({
                       <Briefcase className="mx-auto text-slate-200 mb-3" size={40} />
                       <p className="text-sm font-bold text-slate-400">لا توجد وظائف مطابقة</p>
                     </div>
-                  ) : filteredJobs.map(({ job, score }, i) => (
+                  ) : filteredJobs.map(({ job, score }) => (
                     <RecedeCard key={job.id}>
                       <JobCard
                         job={job}
                         onClick={handleOpenJobDetail}
-                        delay={Math.min(i * 0.02, 0.2)}
                         compact={filteredJobs.length >= 3}
                         matchScore={score > 0 ? score : calculateMatchScore(job.requirements || job.description || '')}
                         onEditJob={handleEditJob}

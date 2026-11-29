@@ -3,12 +3,13 @@ import { Post, AppUser } from '../../types';
 import { sanitizeInput, sanitizeComment } from '../security/inputValidator';
 import { canUserPostAndInteract } from '../utils/roleUtils';
 import { generateUUID } from '../security/distributedId';
+import { withTimeout } from '../utils/withTimeout';
 
 // âœ… Max content lengths to prevent payload abuse
 const MAX_POST_LENGTH = 5000;
 const MAX_ECHO_LENGTH = 3000;
 
-const POST_COLUMNS = 'id, author_id, author_name, author_avatar, author_title, content, image_url, video_url, likes_count, comments_count, is_echo, original_post_id, original_author_name, original_author_avatar, original_content, created_at';
+const POST_COLUMNS = 'id, author_id, author_name, author_avatar, author_title, content, image_url, video_url, likes_count, dislikes_count, is_echo, original_post_id, original_author_name, original_author_avatar, original_content, created_at';
 
 interface CacheEntry {
   data: any[];
@@ -123,7 +124,25 @@ export const postService = {
       return { data: null, error: new Error('معرّف المستخدم غير صالح. يرجى تسجيل الدخول مجدداً.') };
     }
 
-    // 2. بناء الصف بأعمدة موثوقة فقط
+    const { data: { session }, error: sessionError } = await withTimeout(
+      supabase.auth.getSession(),
+      8_000,
+      'التحقق من جلسة الدخول'
+    ).catch((err) => ({ data: { session: null }, error: err }));
+    if (sessionError || !session?.user) {
+      return { data: null, error: new Error('يجب تسجيل الدخول مجدداً قبل نشر المنشور') };
+    }
+    if (session.user.id !== authorId) {
+      return { data: null, error: new Error('حساب الدخول لا يطابق مؤلف المنشور') };
+    }
+    if ((session.expires_at || 0) * 1000 - Date.now() < 120_000) {
+      const { error: refreshError } = await supabase.auth.refreshSession();
+      if (refreshError) {
+        return { data: null, error: new Error('تعذر تجديد جلسة الدخول، يرجى تسجيل الدخول مجدداً') };
+      }
+    }
+
+    // 3. بناء الصف بأعمدة موثوقة فقط
     const postId = postData.id || generateUUID();
     const rowToInsert: Record<string, any> = {
       id:            postId,
@@ -146,42 +165,65 @@ export const postService = {
       rowToInsert.original_content       = postData.original_content     || null;
     }
 
-    // 3. إدراج مباشر مع مهلة 12 ثانية
-    try {
-      const { data, error } = await Promise.race([
-        (supabase.from('posts') as any).insert([rowToInsert]).select(),
-        new Promise<{ data: null; error: Error }>((_, rej) =>
-          setTimeout(() => rej(new Error('TIMEOUT: createPost (12s)')), 12_000)
-        ),
-      ]);
+    // 3. إدراج مباشر مع مهلة واقعية وإعادة المحاولة بنفس المعرّف
+    const findExistingPost = async () => {
+      const { data } = await withTimeout(
+        supabase.from('posts').select('*').eq('id', postId).eq('author_id', authorId).maybeSingle(),
+        8_000,
+        'التحقق من المنشور'
+      ).catch(() => ({ data: null }));
+      return data || null;
+    };
 
-      if (error) {
-        // أخطاء لا تستوجب إعادة المحاولة (UUID خاطئ، FK مفقود، تكرار، عمود مجهول)
-        const noRetry = ['23503', '22P02', '23505', '42703'].includes((error as any).code);
-        if (noRetry) {
-          console.error('[createPost] DB constraint error (no retry):', error);
-          return { data: null, error };
+    const insertPost = () => withTimeout(
+      (supabase.from('posts') as any).insert([rowToInsert]).select(),
+      12_000,
+      'createPost'
+    );
+
+    try {
+      let result: any = await insertPost();
+
+      if (result.error) {
+        if (result.error.code === '23505') {
+          const existing = await findExistingPost();
+          if (existing) {
+            this.invalidateCache();
+            return { data: existing, error: null };
+          }
+          return { data: null, error: result.error };
         }
-        // خطأ شبكة — محاولة ثانية وأخيرة بعد 1.5 ثانية بـ UUID جديد
-        console.warn('[createPost] DB error on first attempt, retrying once:', error);
-        await new Promise(r => setTimeout(r, 1500));
-        rowToInsert.id = generateUUID();
-        const retry = await Promise.race([
-          (supabase.from('posts') as any).insert([rowToInsert]).select(),
-          new Promise<{ data: null; error: Error }>((_, rej) =>
-            setTimeout(() => rej(new Error('TIMEOUT: createPost retry (12s)')), 12_000)
-          ),
-        ]);
-        if (!retry.error) this.invalidateCache();
-        const retData = Array.isArray(retry.data) ? retry.data[0] : (retry.data || rowToInsert);
-        return { data: retData, error: retry.error };
+
+        const noRetry = ['23503', '22P02', '42703'].includes(result.error.code);
+        if (!noRetry) {
+          console.warn('[createPost] DB error on first attempt, retrying once with the same id:', result.error);
+          await new Promise(r => setTimeout(r, 1500));
+          result = await insertPost();
+        }
+      }
+
+      if (result.error) {
+        if (result.error.code === '23505') {
+          const existing = await findExistingPost();
+          if (existing) {
+            this.invalidateCache();
+            return { data: existing, error: null };
+          }
+        }
+        console.error('[createPost] DB constraint error:', result.error);
+        return { data: null, error: result.error };
       }
 
       this.invalidateCache();
-      const retData = Array.isArray(data) ? data[0] : (data || rowToInsert);
+      const retData = Array.isArray(result.data) ? result.data[0] : (result.data || rowToInsert);
       return { data: retData, error: null };
 
     } catch (err: any) {
+      const existing = await findExistingPost();
+      if (existing) {
+        this.invalidateCache();
+        return { data: existing, error: null };
+      }
       console.error('[createPost] Exception during insert:', err?.message || err);
       return {
         data: null,

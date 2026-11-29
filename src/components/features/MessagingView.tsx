@@ -247,10 +247,7 @@ export function MessagingView({
     if (!selectedChat?.id) return;
     if (!selectedChat.name || selectedChat.name === 'مستخدم' || selectedChat.name === 'مستخدم محادثة') {
       supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', selectedChat.id)
-        .maybeSingle()
+        .rpc('prolink_get_profile', { p_user_id: selectedChat.id })
         .then(({ data: prof }) => {
           if (prof) {
             const mapped = mapProfile(prof);
@@ -273,7 +270,7 @@ export function MessagingView({
     if (unknownPartnerIds.length > 0) {
       supabase
         .from('profiles')
-        .select('*')
+        .select('id, name, avatar_url, role, title, display_title, specialty, company_name, location, is_pro, is_available, bio')
         .in('id', unknownPartnerIds)
         .then(({ data: profiles }) => {
           if (profiles && profiles.length > 0) {

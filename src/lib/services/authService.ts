@@ -4,21 +4,7 @@ import { rateLimiter } from '../security/rateLimiter';
 import { serverRateLimiter } from '../security/serverRateLimiter';
 import { sanitizeInput, validateEmail, validatePassword } from '../security/inputValidator';
 
-/**
- * 🔑 Admin Role System
- * ─────────────────────────────────────────────────────────────────────────────
- * Admin status is determined by the `is_admin` column in the `profiles` table.
- * This column is NEVER set by the client — only via Supabase SQL Editor by the
- * database owner. The client only reads it.
- *
- * To grant admin to a user, run this in Supabase SQL Editor:
- *   UPDATE profiles SET is_admin = true WHERE id = '<user-uuid>';
- *
- * To revoke:
- *   UPDATE profiles SET is_admin = false WHERE id = '<user-uuid>';
- *
- * RLS ensures users cannot set their own is_admin to true.
- */
+// Admin privileges are changed only through the server-authorized prolink_set_user_access RPC.
 
 /**
  * 📨 Email Confirmation Flow
@@ -267,13 +253,11 @@ export const authService = {
     // ── 2. في وضع إنشاء الحساب (signup) ────────────────────────────────────────
     // تحقق أولاً هل يوجد حساب مسجل مسبقاً بنفس رقم الهاتف لمنع تكرار المستخدمين
     try {
-      const { data: existingProfiles } = await supabase
-        .from('profiles')
-        .select('id, phone')
-        .eq('phone', cleanPhone)
-        .limit(1);
+      const { data: phoneExists, error: phoneCheckError } = await supabase
+        .rpc('prolink_phone_exists', { p_phone: cleanPhone });
+      if (phoneCheckError) throw phoneCheckError;
 
-      if (existingProfiles && existingProfiles.length > 0) {
+      if (phoneExists) {
         throw new Error('⚠️ رقم الهاتف هذا مسجل مسبقاً بالفعل في المنصة. يرجى التبديل إلى "تسجيل الدخول" وإدخال كلمة المرور.');
       }
     } catch (checkErr: any) {
@@ -406,9 +390,7 @@ export const authService = {
   // ── Get Profile (admin status read from DB, never hardcoded) ─────────────────
   async getProfile(userId: string) {
     const { data, error } = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('id', userId)
+      .rpc('prolink_get_my_profile')
       .maybeSingle() as any;
 
     if (data) {

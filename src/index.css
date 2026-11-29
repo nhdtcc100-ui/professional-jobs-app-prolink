@@ -1,8 +1,7 @@
-@import url('https://fonts.googleapis.com/css2?family=Noto+Kufi+Arabic:wght@300;400;500;600;700;800;900&family=Cairo:wght@400;600;700;800;900&display=swap');
 @import "tailwindcss";
 
 :root {
-  font-family: 'Noto Kufi Arabic', 'Cairo', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
+  font-family: 'Noto Kufi Arabic Variable', 'Noto Kufi Arabic', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
   /* Safe-area inset variables for Capacitor / iOS / Android */
   --sat: env(safe-area-inset-top, 0px);
   --sab: env(safe-area-inset-bottom, 0px);
@@ -90,7 +89,7 @@ html::-webkit-scrollbar-thumb:hover, body::-webkit-scrollbar-thumb:hover {
 }
 
 body {
-  font-family: 'Noto Kufi Arabic', 'Cairo', sans-serif !important;
+  font-family: 'Noto Kufi Arabic Variable', 'Noto Kufi Arabic', sans-serif !important;
 }
 
 /* =========================================  
@@ -179,7 +178,7 @@ body {
 }
 
 body {
-  font-family: "Cairo", sans-serif;
+  font-family: 'Noto Kufi Arabic Variable', sans-serif;
   background-color: var(--pro-bg-soft);
   color: #1e293b;
   margin: 0;

@@ -84,7 +84,7 @@ function App() {
   const {
     user, appUser, loading, needsRole, authLoading, authMode, setAuthMode,
     pendingEmailVerification, setPendingEmailVerification,
-    posts, setPosts, jobs, setJobs, allUsers, connections, notifications, messages, reports,
+    posts, setPosts, hasMorePosts, isLoadingMorePosts, loadMorePosts, jobs, setJobs, allUsers, connections, notifications, messages, reports,
     activeTab, setActiveTab, searchQuery, setSearchQuery,
     canUseMessaging, canUseGroups, canUseNetwork,
     selectedProfile, setSelectedProfile, isEditingProfile, setIsEditingProfile,
@@ -114,8 +114,8 @@ function App() {
   }, [activeTab, visitedTabs]);
 
   useEffect(() => {
-    fetchGroups();
-  }, []);
+    if (isGuestMode || appUser) void fetchGroups();
+  }, [isGuestMode, appUser?.id]);
 
   // ── خروج وضع الزائر تلقائياً عند تسجيل الدخول ──
   useEffect(() => {
@@ -204,20 +204,24 @@ function App() {
     setFeedVisibleCount(10);
   }, [selectedJobCategory]);
 
+  const feedIncludesPosts = selectedJobCategory === 'الكل' || selectedJobCategory === 'أخبار';
+  const canFetchOlderPosts = feedIncludesPosts && hasMorePosts;
+
   // ⚡ Automatic scroll-based infinite loading for the feed
   useEffect(() => {
     if (activeTab !== 'home') return;
     const handleScroll = () => {
       if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 600) {
-        setFeedVisibleCount(prev => {
-          if (prev >= memoizedCombinedFeed.length) return prev;
-          return Math.min(prev + 10, memoizedCombinedFeed.length);
-        });
+        if (feedVisibleCount < memoizedCombinedFeed.length) {
+          setFeedVisibleCount(prev => Math.min(prev + 10, memoizedCombinedFeed.length));
+        } else if (canFetchOlderPosts && !isLoadingMorePosts) {
+          void loadMorePosts();
+        }
       }
     };
     window.addEventListener('scroll', handleScroll, { passive: true });
     return () => window.removeEventListener('scroll', handleScroll);
-  }, [activeTab, memoizedCombinedFeed.length]);
+  }, [activeTab, memoizedCombinedFeed.length, feedVisibleCount, canFetchOlderPosts, isLoadingMorePosts, loadMorePosts]);
 
   useEffect(() => {
     if (activeTab !== 'home') return;
@@ -225,12 +229,16 @@ function App() {
     if (!el) return;
     const observer = new IntersectionObserver((entries) => {
       if (entries[0]?.isIntersecting) {
-        setFeedVisibleCount(prev => Math.min(prev + 10, memoizedCombinedFeed.length));
+        if (feedVisibleCount < memoizedCombinedFeed.length) {
+          setFeedVisibleCount(prev => Math.min(prev + 10, memoizedCombinedFeed.length));
+        } else if (canFetchOlderPosts && !isLoadingMorePosts) {
+          void loadMorePosts();
+        }
       }
     }, { rootMargin: '400px' });
     observer.observe(el);
     return () => observer.disconnect();
-  }, [activeTab, feedVisibleCount, memoizedCombinedFeed.length]);
+  }, [activeTab, feedVisibleCount, memoizedCombinedFeed.length, canFetchOlderPosts, isLoadingMorePosts, loadMorePosts]);
 
   const visibleFeedItems = useMemo(() => {
     return memoizedCombinedFeed.slice(0, feedVisibleCount);
@@ -1251,7 +1259,6 @@ function App() {
                                       initialIndex: jobIdx
                                     });
                                   }}
-                                  delay={Math.min(idx * 0.03, 0.3)}
                                   onEditJob={(job) => setEditingFeedJob(job)}
                                   onPublisherClick={(emp) => {
                                     setSelectedProfile(emp);
@@ -1265,14 +1272,27 @@ function App() {
                         ))}
 
                         {/* ⚡ Sentinel & Show More for Lazy-loaded Feed Windowing */}
-                        {feedVisibleCount < memoizedCombinedFeed.length && (
+                        {(feedVisibleCount < memoizedCombinedFeed.length || canFetchOlderPosts) && (
                           <div ref={feedObserverRef} className="py-4 flex flex-col items-center justify-center gap-2">
                             <button
-                              onClick={() => setFeedVisibleCount(prev => Math.min(prev + 10, memoizedCombinedFeed.length))}
-                              className="px-5 py-2.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-black text-slate-700 dark:text-slate-300 shadow-sm hover:bg-slate-50 dark:hover:bg-slate-800 transition-all flex items-center gap-2 cursor-pointer active:scale-95"
+                              disabled={isLoadingMorePosts}
+                              onClick={() => {
+                                if (feedVisibleCount < memoizedCombinedFeed.length) {
+                                  setFeedVisibleCount(prev => Math.min(prev + 10, memoizedCombinedFeed.length));
+                                } else {
+                                  void loadMorePosts();
+                                }
+                              }}
+                              className="px-5 py-2.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-black text-slate-700 dark:text-slate-300 shadow-sm hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 transition-all flex items-center gap-2 cursor-pointer active:scale-95"
                             >
-                              <span>عرض المزيد ({memoizedCombinedFeed.length - feedVisibleCount} متبقي)</span>
-                              <ChevronDown size={14} className="animate-bounce" />
+                              <span>
+                                {isLoadingMorePosts
+                                  ? 'جاري تحميل المنشورات...'
+                                  : feedVisibleCount < memoizedCombinedFeed.length
+                                    ? `عرض المزيد (${memoizedCombinedFeed.length - feedVisibleCount} متبقي)`
+                                    : 'تحميل منشورات أقدم'}
+                              </span>
+                              <ChevronDown size={14} className={isLoadingMorePosts ? '' : 'animate-bounce'} />
                             </button>
                           </div>
                         )}
@@ -1395,7 +1415,7 @@ function App() {
                         let targetUser = allUsers.find(x => String(x.id).toLowerCase() === String(id).toLowerCase());
                         if (!targetUser || !targetUser.name || targetUser.name === 'مستخدم' || targetUser.name === 'مستخدم محادثة') {
                           try {
-                            const { data: prof } = await supabase.from('profiles').select('*').eq('id', id).maybeSingle();
+                            const { data: prof } = await supabase.rpc('prolink_get_profile', { p_user_id: id });
                             if (prof) {
                               targetUser = mapProfile(prof);
                               setAllUsers(prev => [...prev.filter(x => x.id !== id), targetUser!]);

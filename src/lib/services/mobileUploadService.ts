@@ -21,10 +21,13 @@
  *    └─ [background] compact Base64 fallback for small files
  */
 
+import { Capacitor } from '@capacitor/core';
+import type { MediaResult } from '@capacitor/camera';
 import { supabase } from '../supabase';
 import { generateUUID } from '../security/distributedId';
-import { snapshotFile, resolveMimeType } from './imageService';
+import { snapshotFile, resolveMimeType, validateFile } from './imageService';
 import { cvService } from './cvService';
+import { withTimeout } from '../utils/withTimeout';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -56,6 +59,7 @@ const IMAGE_QUALITY = 0.82;
 const THUMB_MAX_DIM = 400;    // px – compact Base64 thumbnail (crisp on mobile retina)
 const THUMB_QUALITY = 0.75;
 const UPLOAD_TIMEOUT = 8_000; // ⚡ 8s max per bucket attempt — فائق السرعة ويمنع التعليق
+const UPLOAD_TOTAL_TIMEOUT = 45_000;
 
 const IMAGE_BUCKETS: Record<string, string[]> = {
   avatar: ['profiles', 'images'],
@@ -66,6 +70,55 @@ const IMAGE_BUCKETS: Record<string, string[]> = {
 
 // ── Internal helpers ─────────────────────────────────────────────────────────
 
+async function readNativeMedia(photo: MediaResult, expectImage: boolean): Promise<Blob> {
+  const expectedType = expectImage ? 'image/' : 'video/';
+  let lastError: unknown = null;
+
+  if (photo.webPath) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8_000);
+    try {
+      const response = await fetch(photo.webPath, { signal: controller.signal });
+      if (!response.ok) throw new Error(`تعذر قراءة الملف (${response.status})`);
+      const blob = await response.blob();
+      const hasUsableType = !blob.type || blob.type === 'application/octet-stream' || blob.type.startsWith(expectedType);
+      if (!blob.size || !hasUsableType) throw new Error('ملف الوسائط فارغ أو غير صالح');
+      return blob;
+    } catch (error) {
+      lastError = error;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  if (photo.uri) {
+    try {
+      const { Filesystem } = await import('@capacitor/filesystem');
+      const path = photo.uri.replace(/^file:\/\//, '');
+      const { data } = await withTimeout(Filesystem.readFile({ path }), 20_000, 'قراءة الملف من الجهاز');
+      if (typeof data !== 'string') throw new Error('تعذر قراءة الملف من الجهاز');
+      const base64 = data.includes(',') ? data.split(',').pop()! : data;
+      const binary = atob(base64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+      if (!bytes.length) throw new Error('ملف الوسائط فارغ');
+      const format = (photo.metadata?.format || '').toLowerCase().replace('jpeg', 'jpg');
+      const mime = format === 'png' ? 'image/png'
+        : format === 'webp' ? 'image/webp'
+          : format === 'gif' ? 'image/gif'
+            : format === 'heic' ? 'image/heic'
+              : format === 'heif' ? 'image/heif'
+                : format === 'mp4' || format === 'mov' ? `video/${format}`
+                  : expectImage ? 'image/jpeg' : 'video/mp4';
+      return new Blob([bytes], { type: mime });
+    } catch (error) {
+      lastError = error;
+    }
+  }
+
+  throw lastError instanceof Error ? lastError : new Error('مسار الملف غير متاح على هذا الجهاز');
+}
+
 /** Convert HEIC/HEIF to JPEG if needed (iOS Safari / Camera) */
 async function convertHeicIfNeeded(file: File): Promise<File> {
   const isHeic = (file.type && (file.type.includes('heic') || file.type.includes('heif'))) ||
@@ -74,15 +127,20 @@ async function convertHeicIfNeeded(file: File): Promise<File> {
   try {
     const heic2anyModule = await import('heic2any');
     const heic2any = heic2anyModule.default || heic2anyModule;
-    const converted = await heic2any({ blob: file, toType: 'image/jpeg', quality: 0.85 });
+    const converted = await withTimeout(
+      heic2any({ blob: file, toType: 'image/jpeg', quality: 0.85 }),
+      15_000,
+      'تحويل صورة HEIC'
+    );
     const blob = Array.isArray(converted) ? converted[0] : converted;
+    if (!blob || blob.size === 0) throw new Error('ملف HEIC المحول فارغ');
     const newName = (file.name || 'photo').replace(/\.(heic|heif)$/i, '.jpg');
     const out = new File([blob], newName, { type: 'image/jpeg', lastModified: Date.now() });
     (out as any).__isSnapshot = true;
     return out;
   } catch (err) {
-    console.warn('[mobileUpload] HEIC conversion warning:', err);
-    return file;
+    console.error('[mobileUpload] HEIC conversion failed:', err);
+    throw new Error('تعذر تحويل صورة HEIC، يرجى اختيارها كصورة JPEG');
   }
 }
 
@@ -212,8 +270,19 @@ async function uploadToStorage(
   }
   const fileName = `${userId}/${uuid}.${ext}`;
 
-  // Non-blocking background session refresh
-  supabase.auth.getSession().catch(() => {});
+  const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+  if (sessionError || !session?.user) {
+    throw new Error('انتهت جلسة الدخول، يرجى تسجيل الدخول مجدداً قبل رفع الصورة');
+  }
+  if (session.user.id !== userId) {
+    throw new Error('حساب الدخول لا يطابق صاحب الملف');
+  }
+  if ((session.expires_at || 0) * 1000 - Date.now() < 120_000) {
+    const { data: refreshed, error: refreshError } = await supabase.auth.refreshSession();
+    if (refreshError || refreshed.session?.user.id !== userId) {
+      throw new Error('تعذر تجديد جلسة الدخول، يرجى تسجيل الدخول مجدداً');
+    }
+  }
 
   // Fast bucket upload (3s max per bucket) with immediate Base64 fallback on failure
   const targetBuckets = buckets.slice(0, 2);
@@ -223,11 +292,11 @@ async function uploadToStorage(
         .from(bucket)
         .upload(fileName, file, { contentType, upsert: true, cacheControl: '3600' });
 
-      const timeoutPromise = new Promise<{ data: any; error: any }>((_, reject) =>
-        setTimeout(() => reject(new Error(`Storage timeout – bucket: ${bucket}`)), UPLOAD_TIMEOUT)
+      const { error } = await withTimeout(
+        uploadPromise,
+        UPLOAD_TIMEOUT,
+        `Storage upload – bucket: ${bucket}`
       );
-
-      const { error } = await Promise.race([uploadPromise, timeoutPromise]);
 
       if (!error) {
         const { data } = supabase.storage.from(bucket).getPublicUrl(fileName);
@@ -272,24 +341,36 @@ async function pickFile(type: UploadType): Promise<File | null> {
   const accept = isImage ? imageAccept : docAccept;
 
   // ── 1. Native Capacitor Camera / Gallery (تطبيق هجين) ─────────────────────
-  if (isImage && typeof (window as any)?.Capacitor !== 'undefined' && (window as any).Capacitor.isNativePlatform()) {
+  if (isImage && Capacitor.isNativePlatform()) {
     try {
-      const { Camera, CameraSource, CameraResultType } = await import('@capacitor/camera');
-      // CameraResultType.Uri: استرجاع مسار محلي فوري (10ms) بدون قراءة Base64 ضخمة تجمد الهاتف
-      const photo = await Camera.getPhoto({
-        quality: 80,
-        allowEditing: false,
-        resultType: CameraResultType.Uri,
-        source: CameraSource.Prompt,
+      const { Camera, MediaTypeSelection } = await import('@capacitor/camera');
+      const { results } = await Camera.chooseFromGallery({
+        mediaType: type === 'post-video' ? MediaTypeSelection.All : MediaTypeSelection.Photo,
+        quality: 85,
+        includeMetadata: true,
       });
-      if (!photo?.webPath) return null; // ألغى المستخدم
+      const photo = results[0];
+      if (!photo) return null;
 
-      // قراءة البايتات عبر محرك المتصفح الداخلي C++ في أقل من 15ms بدون حلقات تكرارية في JS
-      const res = await fetch(photo.webPath);
-      const blob = await res.blob();
-      const ext = (photo.format || 'jpg').replace('jpeg', 'jpg');
-      const mime = `image/${ext === 'jpg' ? 'jpeg' : ext}`;
-      const f = new File([blob], `photo_${Date.now()}.${ext}`, {
+      const expectImage = type !== 'post-video';
+      const blob = await withTimeout(
+        readNativeMedia(photo, expectImage),
+        30_000,
+        'قراءة الملف من الجهاز'
+      );
+      const blobSubtype = blob.type.startsWith(expectImage ? 'image/' : 'video/')
+        ? blob.type.split('/')[1]
+        : '';
+      const pathExtension = (photo.uri || photo.webPath || '').split('?')[0].split('.').pop()?.toLowerCase() || '';
+      const rawFormat = (photo.metadata?.format || blobSubtype || pathExtension || (expectImage ? 'jpg' : 'mp4'))
+        .toLowerCase()
+        .replace(/^\./, '')
+        .replace('jpeg', 'jpg');
+      const format = /^[a-z0-9]{2,5}$/.test(rawFormat) ? rawFormat : (expectImage ? 'jpg' : 'mp4');
+      const mime = blob.type.startsWith(expectImage ? 'image/' : 'video/')
+        ? blob.type
+        : `${expectImage ? 'image' : 'video'}/${format === 'jpg' ? 'jpeg' : format}`;
+      const f = new File([blob], `photo_${Date.now()}.${format}`, {
         type: mime,
         lastModified: Date.now(),
       });
@@ -297,11 +378,11 @@ async function pickFile(type: UploadType): Promise<File | null> {
       (f as any).__webPath = photo.webPath;
       return f;
     } catch (e: any) {
-      // "User cancelled" ليس خطأً حقيقياً
-      const msg = e?.message?.toLowerCase() ?? '';
-      if (msg.includes('cancel') || msg.includes('dismissed') || msg.includes('no image')) return null;
-      console.warn('[mobileUpload] Native picker failed, falling back to web <input>:', e);
-      // تابع إلى مسار الويب كبديل
+      const msg = String(e?.message || '').toLowerCase();
+      if (msg.includes('cancel') || msg.includes('dismiss') || msg.includes('no image')) return null;
+      throw new Error(msg.includes('permission') || msg.includes('denied')
+        ? 'اسمح بالوصول إلى مكتبة الصور من إعدادات الهاتف'
+        : 'تعذر اختيار الصورة من الهاتف');
     }
   }
 
@@ -451,6 +532,9 @@ export const mobileUploadService = {
           }
         }
         const contentType = uploadFile.type || resolveMimeType(uploadFile) || 'image/jpeg';
+        if (isImageType && !contentType.startsWith('image/')) {
+          throw new Error('صيغة الصورة غير مدعومة');
+        }
 
         emit({ type, phase: 'uploading', percent: 50 });
 
@@ -466,6 +550,9 @@ export const mobileUploadService = {
         }
 
         // Strategy 2: Compact Base64 thumbnail in DB (WhatsApp compressed preview fallback)
+        if (type === 'post-image') {
+          throw new Error('فشل رفع الصورة إلى التخزين، يرجى التحقق من الاتصال والمحاولة مجدداً');
+        }
         console.warn('[mobileUpload] Storage failed → compact Base64 fallback');
         emit({ type, phase: 'uploading', percent: 75 });
         const b64 = await toCompactBase64(uploadFile, type);
@@ -501,6 +588,8 @@ export const mobileUploadService = {
   ): Promise<{ preview: string | null; uploadPromise: Promise<string> }> {
     const { onProgress, userContext } = opts ?? {};
     const emit = (ev: UploadProgressEvent) => onProgress?.(ev);
+    const validation = validateFile(file, type === 'cv' ? 'document' : 'image');
+    if (!validation.valid) throw new Error(validation.error || 'الملف غير صالح');
 
     emit({ type, phase: 'reading', percent: 5 });
 
@@ -539,6 +628,9 @@ export const mobileUploadService = {
           }
         }
         const contentType = uploadFile.type || resolveMimeType(uploadFile) || 'image/jpeg';
+        if (isImageType && !contentType.startsWith('image/')) {
+          throw new Error('صيغة الصورة غير مدعومة');
+        }
 
         emit({ type, phase: 'uploading', percent: 50 });
         const buckets = IMAGE_BUCKETS[type] ?? ['profiles'];
@@ -550,6 +642,9 @@ export const mobileUploadService = {
           return storageUrl;
         }
 
+        if (type === 'post-image') {
+          throw new Error('فشل رفع الصورة إلى التخزين، يرجى التحقق من الاتصال والمحاولة مجدداً');
+        }
         emit({ type, phase: 'uploading', percent: 75 });
         const b64 = await toCompactBase64(uploadFile, type);
         if (b64) {

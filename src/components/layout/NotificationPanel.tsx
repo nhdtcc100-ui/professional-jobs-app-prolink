@@ -645,7 +645,7 @@ export const NotificationPanel: React.FC<NotificationPanelProps> = ({
       try {
         const { data } = await (supabase as any)
           .from('profiles')
-          .select('id, name, full_name, avatar_url, company_name, title, bio, role')
+          .select('id, name, avatar_url, company_name, title, bio, role')
           .in('id', missingIds);
         if (!active || !Array.isArray(data) || data.length === 0) return;
         setResolvedSenders(prev => {

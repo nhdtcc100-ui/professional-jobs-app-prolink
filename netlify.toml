@@ -10,8 +10,8 @@
   # Supabase URL + anon key are public by design (security is enforced by RLS).
   VITE_SUPABASE_URL = "https://ubeqmsyyyojojmswmidq.supabase.co"
   VITE_SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InViZXFtc3l5eW9qb2ptc3dtaWRxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODc5NDMzNTcsImV4cCI6MjEwMzUxOTM1N30.sc4MWy_zn0bY3XaCZfwtt5kBTMSd84hiAfhevOwOj_0"
-  # Secret keys (Gemini, Telegram) must NEVER be set here. They live in Supabase
-  # Edge Function secrets: GEMINI_API_KEY, TELEGRAM_BOT_TOKEN, TELEGRAM_SUPPORT_CHAT_ID.
+  # Secret keys (Telegram) must NEVER be set here. They live in Supabase
+  # Edge Function secrets: TELEGRAM_BOT_TOKEN, TELEGRAM_SUPPORT_CHAT_ID.
 
 # Single Page Application (SPA) Routing
 [[redirects]]

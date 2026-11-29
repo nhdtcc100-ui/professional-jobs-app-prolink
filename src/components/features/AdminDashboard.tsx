@@ -162,6 +162,7 @@ export function AdminDashboard({ reports, onClose, addToast }: AdminDashboardPro
   const [telegramHandle, setTelegramHandle] = useState<string>(() => telegramSupportService.getCachedHandle());
   const [editingTelegramHandle, setEditingTelegramHandle] = useState<string>(() => telegramSupportService.getCachedHandle());
   const [editingBotToken, setEditingBotToken] = useState<string>('');
+  const [telegramBotConfigured, setTelegramBotConfigured] = useState(false);
   const [editingChatId, setEditingChatId] = useState<string>('');
   const [showBotToken, setShowBotToken] = useState(false);
   const [savingTelegram, setSavingTelegram] = useState(false);
@@ -245,7 +246,8 @@ export function AdminDashboard({ reports, onClose, addToast }: AdminDashboardPro
     telegramSupportService.getConfig().then(cfg => {
       setTelegramHandle(cfg.handle);
       setEditingTelegramHandle(cfg.handle);
-      setEditingBotToken(cfg.botToken || '');
+      setEditingBotToken('');
+      setTelegramBotConfigured(cfg.botTokenConfigured);
       setEditingChatId(cfg.chatId || '');
     });
     const onHandleChange = (e: any) => {
@@ -255,8 +257,8 @@ export function AdminDashboard({ reports, onClose, addToast }: AdminDashboardPro
           setTelegramHandle(detail.handle);
           setEditingTelegramHandle(detail.handle);
         }
-        if (detail.botToken !== undefined) setEditingBotToken(detail.botToken);
         if (detail.chatId !== undefined) setEditingChatId(detail.chatId);
+        if (detail.botTokenConfigured !== undefined) setTelegramBotConfigured(detail.botTokenConfigured);
       }
     };
     window.addEventListener('prolink_telegram_handle_changed', onHandleChange);
@@ -274,7 +276,8 @@ export function AdminDashboard({ reports, onClose, addToast }: AdminDashboardPro
       if (res.success) {
         setTelegramHandle(res.config.handle);
         setEditingTelegramHandle(res.config.handle);
-        setEditingBotToken(res.config.botToken);
+        setEditingBotToken('');
+        setTelegramBotConfigured(res.config.botTokenConfigured);
         setEditingChatId(res.config.chatId);
         addToast(`تم حفظ إعدادات تيليجرام وبوت الدعم بنجاح (${res.config.handle}) ✈️`, 'success');
       } else {
@@ -288,8 +291,8 @@ export function AdminDashboard({ reports, onClose, addToast }: AdminDashboardPro
   };
 
   const handleTestTelegramBot = async () => {
-    if (!editingBotToken || !editingChatId) {
-      addToast('يرجى كتابة توكن البوت ومعرف المحادثة (Chat ID) أولاً لإجراء الفحص ⚠️', 'warning');
+    if ((!editingBotToken && !telegramBotConfigured) || !editingChatId) {
+      addToast('يرجى إدخال توكن البوت ومعرف المحادثة (Chat ID) أولاً لإجراء الفحص ⚠️', 'warning');
       return;
     }
     setTestingTelegram(true);
@@ -421,11 +424,8 @@ export function AdminDashboard({ reports, onClose, addToast }: AdminDashboardPro
       allUsers.filter(u => u.is_admin || u.isAdmin || u.role === "admin" || u.role === "superadmin").forEach(u => adminIds.add(u.id));
 
       try {
-        const { data: adminProfiles } = await db
-          .from("profiles")
-          .select("id, phone, role, is_admin")
-          .or(`phone.eq.07724053748,phone.eq.07724053743,is_admin.eq.true,role.eq.admin,role.eq.superadmin`);
-        if (adminProfiles) {
+        const { data: adminProfiles } = await db.rpc('prolink_list_admin_ids');
+        if (Array.isArray(adminProfiles)) {
           adminProfiles.forEach((p: any) => adminIds.add(p.id));
         }
       } catch {}
@@ -502,10 +502,8 @@ export function AdminDashboard({ reports, onClose, addToast }: AdminDashboardPro
       const allThreadUserIds = Array.from(threadsMap.keys());
       if (allThreadUserIds.length > 0) {
         try {
-          const { data: fetchedProfiles } = await db
-            .from("profiles")
-            .select("id, name, phone, avatar_url, role, email")
-            .in("id", allThreadUserIds);
+          const { data: supportProfiles } = await db.rpc('prolink_support_profiles');
+          const fetchedProfiles = (supportProfiles || []).filter((p: any) => allThreadUserIds.includes(p.id));
 
           if (fetchedProfiles && fetchedProfiles.length > 0) {
             saveSupportProfilesToCache(fetchedProfiles);
@@ -553,12 +551,6 @@ export function AdminDashboard({ reports, onClose, addToast }: AdminDashboardPro
       setSupportLoading(false);
     }
   };
-
-  useEffect(() => {
-    if (currentAppUser?.id) {
-      db.from('profiles').update({ is_admin: true, has_support_access: true }).eq('id', currentAppUser.id).then(() => {}).catch(() => {});
-    }
-  }, [currentAppUser?.id]);
 
   useEffect(() => {
     if (activeTab !== "support") return;
@@ -666,9 +658,9 @@ export function AdminDashboard({ reports, onClose, addToast }: AdminDashboardPro
         totalNotifsRes,
         unreadNotifsRes
       ] = await Promise.all([
-        db.from('profiles').select('*', { count: 'exact', head: true }),
-        db.from('profiles').select('*', { count: 'exact', head: true }).eq('role', 'seeker'),
-        db.from('profiles').select('*', { count: 'exact', head: true }).eq('role', 'employer'),
+        db.from('profiles').select('id', { count: 'exact', head: true }),
+        db.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'seeker'),
+        db.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'employer'),
         db.from('posts').select('*', { count: 'exact', head: true }),
         db.from('jobs').select('*', { count: 'exact', head: true }),
         db.from('notifications').select('*', { count: 'exact', head: true }),
@@ -677,7 +669,7 @@ export function AdminDashboard({ reports, onClose, addToast }: AdminDashboardPro
 
       // 2. Fetch data for display (limited)
       const [recentUsersRes, recentPostsRes, recentNotifsRes] = await Promise.all([
-        db.from('profiles').select('*').order('created_at', { ascending: false }).limit(100),
+        isSupportOnly ? db.rpc('prolink_support_profiles') : db.rpc('prolink_admin_profiles'),
         db.from('posts').select('*').order('created_at', { ascending: false }).limit(50),
         db.from('notifications').select('*').order('created_at', { ascending: false }).limit(80)
       ]);
@@ -712,7 +704,11 @@ export function AdminDashboard({ reports, onClose, addToast }: AdminDashboardPro
       setStats(newStats);
       try { localStorage.setItem('prolink_admin_stats', JSON.stringify(newStats)); } catch {}
 
-      if (recentUsersRes.data) setAllUsers(recentUsersRes.data);
+      if (recentUsersRes.data) {
+        setAllUsers([...recentUsersRes.data]
+          .sort((a: any, b: any) => String(b.created_at || '').localeCompare(String(a.created_at || '')))
+          .slice(0, 100));
+      }
       if (recentPostsRes.data) setAllPosts(recentPostsRes.data);
       if (recentNotifsRes.data) {
         setAllAdminNotifications(recentNotifsRes.data);
@@ -765,7 +761,11 @@ export function AdminDashboard({ reports, onClose, addToast }: AdminDashboardPro
   const handleToggleAdminUser = async (userId: string, currentAdmin: boolean) => {
     const newVal = !currentAdmin;
     try {
-      const { error } = await db.from('profiles').update({ is_admin: newVal }).eq('id', userId);
+      const { error } = await db.rpc('prolink_set_user_access', {
+        p_user_id: userId,
+        p_field: 'is_admin',
+        p_value: newVal,
+      });
       if (error) throw error;
 
       setAllUsers(prev => prev.map((u: any) => u.id === userId ? { ...u, is_admin: newVal, isAdmin: newVal } : u));
@@ -888,7 +888,11 @@ export function AdminDashboard({ reports, onClose, addToast }: AdminDashboardPro
   const handleToggleUserAccess = async (userId: string, field: string, currentVal: boolean) => {
     const newVal = !currentVal;
     try {
-      const { error } = await db.from('profiles').update({ [field]: newVal }).eq('id', userId);
+      const { error } = await db.rpc('prolink_set_user_access', {
+        p_user_id: userId,
+        p_field: field,
+        p_value: newVal,
+      });
       if (error) throw error;
 
       const fieldMap: any = {
@@ -2610,7 +2614,7 @@ export function AdminDashboard({ reports, onClose, addToast }: AdminDashboardPro
                                          type={showBotToken ? "text" : "password"}
                                          value={editingBotToken}
                                          onChange={(e) => setEditingBotToken(e.target.value)}
-                                         placeholder="123456789:ABCdefGHIjklMNOpqrs..."
+                                         placeholder={telegramBotConfigured ? 'اتركه فارغاً للاحتفاظ بالتوكن المحفوظ' : '123456789:ABCdefGHIjklMNOpqrs...'}
                                          dir="ltr"
                                          className="w-full bg-slate-800/90 border border-slate-700 focus:border-sky-500 rounded-2xl pr-4 pl-12 py-3 text-xs font-black text-white placeholder:text-slate-500 outline-none transition-all font-mono"
                                       />
@@ -2673,7 +2677,7 @@ export function AdminDashboard({ reports, onClose, addToast }: AdminDashboardPro
 
                                 <button
                                    type="button"
-                                   disabled={testingTelegram || !editingBotToken || !editingChatId}
+                                   disabled={testingTelegram || (!editingBotToken && !telegramBotConfigured) || !editingChatId}
                                    onClick={handleTestTelegramBot}
                                    className="px-5 py-3 rounded-2xl bg-slate-800 hover:bg-slate-750 disabled:opacity-40 text-emerald-400 border border-emerald-500/30 hover:border-emerald-500/50 text-xs font-black transition-all flex items-center gap-2 cursor-pointer"
                                 >
@@ -2690,11 +2694,11 @@ export function AdminDashboard({ reports, onClose, addToast }: AdminDashboardPro
                              </div>
                              <div className="p-3.5 bg-slate-800/40 rounded-2xl border border-slate-700/40">
                                 <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">البوت التلقائي</p>
-                                <p className="text-xs font-black text-emerald-400">{editingBotToken ? 'مُعد وجاهز للإشعار' : 'بانتظار إدخال التوكن'}</p>
+                                <p className="text-xs font-black text-emerald-400">{telegramBotConfigured || editingBotToken ? 'مُعد وجاهز للإشعار' : 'بانتظار إدخال التوكن'}</p>
                              </div>
                              <div className="p-3.5 bg-slate-800/40 rounded-2xl border border-slate-700/40">
                                 <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">الحفظ والأمان</p>
-                                <p className="text-xs font-black text-sky-400">مشفر في قاعدة البيانات محلياً</p>
+                                <p className="text-xs font-black text-sky-400">محفوظ على الخادم ولا يُعاد للمتصفح</p>
                              </div>
                           </div>
                        </div>

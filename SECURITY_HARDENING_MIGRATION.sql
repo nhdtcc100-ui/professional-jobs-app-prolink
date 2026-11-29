@@ -18,11 +18,25 @@
 --   + NEW: CV configuration columns (cv_data, cv_template, cv_updated_at)
 -- ============================================================================
 
+BEGIN;
+
 -- ─────────────────────────────────────────────────────────────
--- 0. Admin helper (SECURITY DEFINER avoids RLS recursion on profiles)
+-- 0. Post counters required by the current client schema
 -- ─────────────────────────────────────────────────────────────
-CREATE OR REPLACE FUNCTION public.prolink_is_admin()
-RETURNS boolean
+ALTER TABLE IF EXISTS public.posts ADD COLUMN IF NOT EXISTS dislikes_count INT DEFAULT 0;
+ALTER TABLE IF EXISTS public.posts ADD COLUMN IF NOT EXISTS comments_count INT DEFAULT 0;
+ALTER TABLE IF EXISTS public.jobs ADD COLUMN IF NOT EXISTS company TEXT;
+ALTER TABLE IF EXISTS public.jobs ADD COLUMN IF NOT EXISTS salary TEXT;
+ALTER TABLE IF EXISTS public.jobs ADD COLUMN IF NOT EXISTS job_type TEXT DEFAULT 'دوام كامل';
+ALTER TABLE IF EXISTS public.jobs ADD COLUMN IF NOT EXISTS working_hours TEXT;
+ALTER TABLE IF EXISTS public.jobs ADD COLUMN IF NOT EXISTS image_url TEXT;
+ALTER TABLE IF EXISTS public.jobs ADD COLUMN IF NOT EXISTS requirements TEXT;
+ALTER TABLE IF EXISTS public.jobs ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT true;
+
+-- ─────────────────────────────────────────────────────────────
+-- 1. Admin helper (SECURITY DEFINER avoids RLS recursion on profiles)
+-- ─────────────────────────────────────────────────────────────
+CREATE OR REPLACE FUNCTION public.prolink_is_admin()RETURNS boolean
 LANGUAGE sql
 STABLE
 SECURITY DEFINER
@@ -44,6 +58,9 @@ ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS cv_data JSONB DEFAULT '{}'::jsonb;
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS cv_template TEXT DEFAULT 'standard_ats';
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS cv_updated_at TIMESTAMPTZ DEFAULT now();
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS display_title TEXT;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS specialty TEXT;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS is_available BOOLEAN DEFAULT false;
 
 -- ضمان أن القيمة الافتراضية لعمود role هي دائماً 'seeker' وليس 'employer'
 ALTER TABLE public.profiles ALTER COLUMN role SET DEFAULT 'seeker';
@@ -65,6 +82,10 @@ CREATE POLICY "profiles_insert_own" ON public.profiles
   WITH CHECK (
     id = auth.uid()
     AND COALESCE(is_admin, false) = false
+    AND COALESCE(is_pro, false) = false
+    AND COALESCE(has_erp_access, false) = false
+    AND COALESCE(has_support_access, false) = false
+    AND COALESCE(is_active, true) = true
     AND (role IS NULL OR role IN ('seeker','employer','freelancer'))
   );
 
@@ -91,6 +112,8 @@ BEGIN
     RETURN NEW; -- service_role / dashboard
   END IF;
 
+  NEW.id := OLD.id;
+
   SELECT COALESCE(p.is_admin, false) OR p.role IN ('admin','superadmin')
     INTO caller_is_admin
     FROM public.profiles p WHERE p.id = auth.uid();
@@ -102,6 +125,12 @@ BEGIN
   IF NEW.is_admin IS DISTINCT FROM OLD.is_admin THEN
     NEW.is_admin := OLD.is_admin;
   END IF;
+
+  NEW.is_pro := OLD.is_pro;
+  NEW.is_active := OLD.is_active;
+  NEW.has_erp_access := OLD.has_erp_access;
+  NEW.has_support_access := OLD.has_support_access;
+  NEW.has_calls_access := OLD.has_calls_access;
 
   IF NEW.role IS DISTINCT FROM OLD.role THEN
     -- أول اختيار للدور عند التسجيل
@@ -145,6 +174,11 @@ BEGIN
   END IF;
 
   NEW.is_admin := false;
+  NEW.is_pro := false;
+  NEW.is_active := true;
+  NEW.has_erp_access := false;
+  NEW.has_support_access := false;
+  NEW.has_calls_access := true;
   IF NEW.role IS NULL OR NEW.role = '' THEN
     NEW.role := 'seeker';
   ELSIF NEW.role NOT IN ('seeker','employer','freelancer') THEN
@@ -197,10 +231,6 @@ BEGIN
     v_role := 'seeker';
   END IF;
 
-  IF LOWER(v_email) IN ('nhdtcc100@gmail.com', 'nhd0770@gmail.com', 'admin@prolink.com') THEN
-    v_is_admin := TRUE;
-  END IF;
-
   INSERT INTO public.profiles (
     id, name, email, phone, avatar_url, role, 
     is_pro, is_admin, is_active, has_calls_access, 
@@ -249,12 +279,33 @@ UPDATE public.profiles p
    );
 
 -- ─────────────────────────────────────────────────────────────
--- 1b. One-time owner promotion (replaces the removed client-side
---     email backdoor). Edit the list to YOUR owner accounts only.
+-- 1b. Controlled admin promotion (service_role / SQL editor only)
 -- ─────────────────────────────────────────────────────────────
-UPDATE public.profiles
-   SET is_admin = true
- WHERE lower(email) IN ('nhdtcc100@gmail.com','nhd0770@gmail.com','admin@prolink.com');
+CREATE OR REPLACE FUNCTION public.prolink_set_admin(p_user_id uuid, p_is_admin boolean DEFAULT true)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.profiles WHERE id = p_user_id) THEN
+    RAISE EXCEPTION 'Profile not found';
+  END IF;
+  UPDATE public.profiles
+     SET is_admin = COALESCE(p_is_admin, false),
+         has_support_access = COALESCE(p_is_admin, false),
+         has_erp_access = COALESCE(p_is_admin, false),
+         role = CASE
+           WHEN COALESCE(p_is_admin, false) THEN role
+           WHEN role IN ('admin', 'superadmin') THEN 'seeker'
+           ELSE role
+         END
+   WHERE id = p_user_id;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.prolink_set_admin(uuid, boolean) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.prolink_set_admin(uuid, boolean) TO service_role;
 
 -- ─────────────────────────────────────────────────────────────
 -- 2. group_members: no more "OR auth.uid() IS NOT NULL" takeover
@@ -329,17 +380,18 @@ CREATE TRIGGER trg_protect_group_member_row
 -- 3. storage: private CV buckets + owner-scoped writes
 --    Upload paths in the app are always `${userId}/${filename}`.
 -- ─────────────────────────────────────────────────────────────
-INSERT INTO storage.buckets (id, name, public, file_size_limit)
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 VALUES
-  ('images', 'images', true, 52428800),
-  ('profiles', 'profiles', true, 52428800),
-  ('job-images', 'job-images', true, 52428800),
-  ('profills', 'profills', true, 52428800),
-  ('applications', 'applications', false, 52428800),
-  ('resumes', 'resumes', false, 52428800)
+  ('images', 'images', true, 52428800, ARRAY['image/jpeg','image/png','image/webp','image/gif']),
+  ('profiles', 'profiles', true, 52428800, ARRAY['image/jpeg','image/png','image/webp','image/gif']),
+  ('job-images', 'job-images', true, 52428800, ARRAY['image/jpeg','image/png','image/webp','image/gif']),
+  ('profills', 'profills', true, 52428800, ARRAY['image/jpeg','image/png','image/webp','image/gif']),
+  ('applications', 'applications', false, 52428800, ARRAY['application/pdf','application/msword','application/vnd.openxmlformats-officedocument.wordprocessingml.document']),
+  ('resumes', 'resumes', false, 52428800, ARRAY['application/pdf','application/msword','application/vnd.openxmlformats-officedocument.wordprocessingml.document'])
 ON CONFLICT (id) DO UPDATE SET
   public = EXCLUDED.public,
-  file_size_limit = EXCLUDED.file_size_limit;
+  file_size_limit = EXCLUDED.file_size_limit,
+  allowed_mime_types = EXCLUDED.allowed_mime_types;
 
 DO $$
 DECLARE pol RECORD;
@@ -397,6 +449,13 @@ CREATE POLICY "prolink_storage_owner_delete" ON storage.objects
 -- ─────────────────────────────────────────────────────────────
 -- 4. platform_settings: secrets no longer readable by anon
 -- ─────────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS public.platform_settings (
+  key text PRIMARY KEY,
+  value text NOT NULL,
+  metadata jsonb,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
 ALTER TABLE public.platform_settings ENABLE ROW LEVEL SECURITY;
 
 DO $$
@@ -409,7 +468,7 @@ END $$;
 
 CREATE POLICY "platform_settings_public_keys" ON public.platform_settings
   FOR SELECT USING (
-    key IN ('telegram_support_handle','mock_data_enabled','news_sources_config','support_whatsapp_number','messaging_enabled','support_chat_enabled','groups_enabled','network_enabled','account_switch_enabled','nav_style','khaki_theme_enabled')
+    key IN ('telegram_support_handle','mock_data_enabled','news_sources_config','support_whatsapp_number','messaging_enabled','support_chat_enabled','groups_enabled','network_enabled','account_switch_enabled','nav_style','khaki_theme_enabled','post_expiry_days','post_expiry_activated_at')
     OR public.prolink_is_admin()
   );
 
@@ -620,7 +679,7 @@ CREATE POLICY "messages_insert" ON public.messages FOR INSERT
 
 CREATE POLICY "messages_update" ON public.messages FOR UPDATE
   USING (
-    (auth.uid() = sender_id OR auth.uid() = receiver_id)
+    (auth.uid() = receiver_id OR public.prolink_is_admin())
     AND (
       public.prolink_messaging_open()
       OR public.prolink_is_admin()
@@ -629,7 +688,7 @@ CREATE POLICY "messages_update" ON public.messages FOR UPDATE
     )
   )
   WITH CHECK (
-    (auth.uid() = sender_id OR auth.uid() = receiver_id)
+    (auth.uid() = receiver_id OR public.prolink_is_admin())
     AND (
       public.prolink_messaging_open()
       OR public.prolink_is_admin()
@@ -637,6 +696,36 @@ CREATE POLICY "messages_update" ON public.messages FOR UPDATE
       OR public.prolink_is_admin_id(receiver_id)
     )
   );
+
+CREATE OR REPLACE FUNCTION public.protect_message_row()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF auth.uid() IS NULL OR public.prolink_is_admin() THEN
+    RETURN NEW;
+  END IF;
+  IF auth.uid() <> OLD.receiver_id THEN
+    RAISE EXCEPTION 'Only the receiver can update this message';
+  END IF;
+  IF NEW.id IS DISTINCT FROM OLD.id
+    OR NEW.sender_id IS DISTINCT FROM OLD.sender_id
+    OR NEW.receiver_id IS DISTINCT FROM OLD.receiver_id
+    OR NEW.content IS DISTINCT FROM OLD.content
+    OR NEW.image_url IS DISTINCT FROM OLD.image_url
+    OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
+    RAISE EXCEPTION 'Only the read status can be updated';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_protect_message_row ON public.messages;
+CREATE TRIGGER trg_protect_message_row
+  BEFORE UPDATE ON public.messages
+  FOR EACH ROW EXECUTE FUNCTION public.protect_message_row();
 
 CREATE POLICY "messages_delete" ON public.messages FOR DELETE
   USING (
@@ -747,18 +836,49 @@ CREATE POLICY "connections_select_gated" ON public.connections FOR SELECT
 CREATE POLICY "connections_insert_gated" ON public.connections FOR INSERT TO authenticated
   WITH CHECK (
     auth.uid() = requester_id
+    AND requester_id <> recipient_id
+    AND COALESCE(status, 'pending') = 'pending'
     AND (public.prolink_is_admin() OR public.prolink_feature_open('network_enabled'))
   );
 
 CREATE POLICY "connections_update_gated" ON public.connections FOR UPDATE TO authenticated
   USING (
     public.prolink_is_admin()
-    OR (public.prolink_feature_open('network_enabled') AND (requester_id = auth.uid() OR recipient_id = auth.uid()))
+    OR (public.prolink_feature_open('network_enabled') AND recipient_id = auth.uid())
   )
   WITH CHECK (
     public.prolink_is_admin()
-    OR (public.prolink_feature_open('network_enabled') AND (requester_id = auth.uid() OR recipient_id = auth.uid()))
+    OR (public.prolink_feature_open('network_enabled') AND recipient_id = auth.uid())
   );
+
+CREATE OR REPLACE FUNCTION public.protect_connection_row()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF auth.uid() IS NULL OR public.prolink_is_admin() THEN
+    RETURN NEW;
+  END IF;
+  IF auth.uid() <> OLD.recipient_id THEN
+    RAISE EXCEPTION 'Only the recipient can respond to this request';
+  END IF;
+  NEW.id := OLD.id;
+  NEW.requester_id := OLD.requester_id;
+  NEW.recipient_id := OLD.recipient_id;
+  NEW.created_at := OLD.created_at;
+  IF NEW.status NOT IN ('accepted', 'rejected') THEN
+    RAISE EXCEPTION 'Invalid connection status';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_protect_connection_row ON public.connections;
+CREATE TRIGGER trg_protect_connection_row
+  BEFORE UPDATE ON public.connections
+  FOR EACH ROW EXECUTE FUNCTION public.protect_connection_row();
 
 CREATE POLICY "connections_delete_gated" ON public.connections FOR DELETE TO authenticated
   USING (
@@ -791,12 +911,43 @@ CREATE POLICY "support_messages_insert_gated" ON public.support_messages FOR INS
 CREATE POLICY "support_messages_update_gated" ON public.support_messages FOR UPDATE TO authenticated
   USING (
     public.prolink_is_admin()
-    OR (public.prolink_feature_open('support_chat_enabled') AND (sender_id = auth.uid() OR receiver_id = auth.uid()))
+    OR (public.prolink_feature_open('support_chat_enabled') AND receiver_id = auth.uid())
   )
   WITH CHECK (
     public.prolink_is_admin()
-    OR (public.prolink_feature_open('support_chat_enabled') AND (sender_id = auth.uid() OR receiver_id = auth.uid()))
+    OR (public.prolink_feature_open('support_chat_enabled') AND receiver_id = auth.uid())
   );
+
+CREATE OR REPLACE FUNCTION public.protect_support_message_row()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF auth.uid() IS NULL OR public.prolink_is_admin() THEN
+    RETURN NEW;
+  END IF;
+  IF auth.uid() <> OLD.receiver_id THEN
+    RAISE EXCEPTION 'Only the receiver can update this support message';
+  END IF;
+  IF NEW.id IS DISTINCT FROM OLD.id
+    OR NEW.sender_id IS DISTINCT FROM OLD.sender_id
+    OR NEW.receiver_id IS DISTINCT FROM OLD.receiver_id
+    OR NEW.content IS DISTINCT FROM OLD.content
+    OR NEW.message_type IS DISTINCT FROM OLD.message_type
+    OR NEW.metadata IS DISTINCT FROM OLD.metadata
+    OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
+    RAISE EXCEPTION 'Only the read status can be updated';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_protect_support_message_row ON public.support_messages;
+CREATE TRIGGER trg_protect_support_message_row
+  BEFORE UPDATE ON public.support_messages
+  FOR EACH ROW EXECUTE FUNCTION public.protect_support_message_row();
 
 -- ─────────────────────────────────────────────────────────────
 -- 10. notifications schema expansion
@@ -821,3 +972,443 @@ ALTER TABLE public.notifications ALTER COLUMN message SET DEFAULT '';
 
 CREATE INDEX IF NOT EXISTS idx_notifications_user_read ON public.notifications (user_id, read);
 CREATE INDEX IF NOT EXISTS idx_notifications_type ON public.notifications (type);
+
+-- ─────────────────────────────────────────────────────────────
+-- 11. notifications: no forged senders and read-only recipient updates
+-- ─────────────────────────────────────────────────────────────
+ALTER TABLE public.notifications ENABLE ROW LEVEL SECURITY;
+DO $$
+DECLARE pol RECORD;
+BEGIN
+  FOR pol IN SELECT policyname FROM pg_policies WHERE schemaname='public' AND tablename='notifications' LOOP
+    EXECUTE format('DROP POLICY IF EXISTS %I ON public.notifications', pol.policyname);
+  END LOOP;
+END $$;
+
+CREATE POLICY "notifications_select" ON public.notifications FOR SELECT
+  USING (auth.uid() = user_id OR public.prolink_is_admin());
+
+CREATE POLICY "notifications_insert" ON public.notifications FOR INSERT TO authenticated
+  WITH CHECK (public.prolink_is_admin() OR from_id = auth.uid());
+
+CREATE POLICY "notifications_update" ON public.notifications FOR UPDATE TO authenticated
+  USING (auth.uid() = user_id OR public.prolink_is_admin())
+  WITH CHECK (auth.uid() = user_id OR public.prolink_is_admin());
+
+CREATE POLICY "notifications_delete" ON public.notifications FOR DELETE TO authenticated
+  USING (auth.uid() = user_id OR auth.uid() = from_id OR public.prolink_is_admin());
+
+CREATE OR REPLACE FUNCTION public.protect_notification_row()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF auth.uid() IS NULL OR public.prolink_is_admin() THEN
+    RETURN NEW;
+  END IF;
+  IF auth.uid() <> OLD.user_id THEN
+    RAISE EXCEPTION 'Only the recipient can update this notification';
+  END IF;
+  IF NEW.id IS DISTINCT FROM OLD.id
+    OR NEW.user_id IS DISTINCT FROM OLD.user_id
+    OR NEW.from_id IS DISTINCT FROM OLD.from_id
+    OR NEW.type IS DISTINCT FROM OLD.type
+    OR NEW.title IS DISTINCT FROM OLD.title
+    OR NEW.message IS DISTINCT FROM OLD.message
+    OR NEW.link IS DISTINCT FROM OLD.link
+    OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
+    RAISE EXCEPTION 'Only the read status can be updated';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_protect_notification_row ON public.notifications;
+CREATE TRIGGER trg_protect_notification_row
+  BEFORE UPDATE ON public.notifications
+  FOR EACH ROW EXECUTE FUNCTION public.protect_notification_row();
+
+-- ─────────────────────────────────────────────────────────────
+-- 12. posts and jobs: owner/admin mutations only
+-- ─────────────────────────────────────────────────────────────
+ALTER TABLE public.posts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.jobs ENABLE ROW LEVEL SECURITY;
+
+DO $$
+DECLARE pol RECORD;
+BEGIN
+  FOR pol IN SELECT policyname FROM pg_policies WHERE schemaname='public' AND tablename='posts' LOOP
+    EXECUTE format('DROP POLICY IF EXISTS %I ON public.posts', pol.policyname);
+  END LOOP;
+  FOR pol IN SELECT policyname FROM pg_policies WHERE schemaname='public' AND tablename='jobs' LOOP
+    EXECUTE format('DROP POLICY IF EXISTS %I ON public.jobs', pol.policyname);
+  END LOOP;
+END $$;
+
+CREATE POLICY "posts_select" ON public.posts FOR SELECT USING (true);
+CREATE POLICY "posts_insert" ON public.posts FOR INSERT TO authenticated
+  WITH CHECK (auth.uid() = author_id);
+CREATE POLICY "posts_update" ON public.posts FOR UPDATE TO authenticated
+  USING (auth.uid() = author_id OR public.prolink_is_admin())
+  WITH CHECK (auth.uid() = author_id OR public.prolink_is_admin());
+CREATE POLICY "posts_delete" ON public.posts FOR DELETE TO authenticated
+  USING (auth.uid() = author_id OR public.prolink_is_admin());
+
+CREATE POLICY "jobs_select" ON public.jobs FOR SELECT USING (true);
+CREATE POLICY "jobs_insert" ON public.jobs FOR INSERT TO authenticated
+  WITH CHECK (
+    auth.uid() = employer_id
+    AND (
+      public.prolink_is_admin()
+      OR EXISTS (
+        SELECT 1 FROM public.profiles
+        WHERE id = auth.uid() AND COALESCE(is_active, true) = true
+          AND role IN ('employer','admin','superadmin')
+      )
+    )
+  );
+CREATE POLICY "jobs_update" ON public.jobs FOR UPDATE TO authenticated
+  USING (
+    auth.uid() = employer_id
+    AND (
+      public.prolink_is_admin()
+      OR EXISTS (
+        SELECT 1 FROM public.profiles p
+        WHERE p.id = auth.uid() AND p.is_active = true
+          AND p.role IN ('employer', 'company', 'مؤسسة', 'شركة')
+      )
+    )
+  )
+  WITH CHECK (auth.uid() = employer_id OR public.prolink_is_admin());
+CREATE POLICY "jobs_delete" ON public.jobs FOR DELETE TO authenticated
+  USING (auth.uid() = employer_id OR public.prolink_is_admin());
+
+CREATE OR REPLACE FUNCTION public.protect_post_row()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
+AS $$
+BEGIN
+  IF auth.uid() IS NULL OR public.prolink_is_admin() THEN RETURN NEW; END IF;
+  NEW.id := OLD.id;
+  NEW.author_id := OLD.author_id;
+  NEW.created_at := OLD.created_at;
+  RETURN NEW;
+END;
+$$;
+DROP TRIGGER IF EXISTS trg_protect_post_row ON public.posts;
+CREATE TRIGGER trg_protect_post_row BEFORE UPDATE ON public.posts
+  FOR EACH ROW EXECUTE FUNCTION public.protect_post_row();
+
+CREATE OR REPLACE FUNCTION public.protect_job_row()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
+AS $$
+BEGIN
+  IF auth.uid() IS NULL OR public.prolink_is_admin() THEN RETURN NEW; END IF;
+  NEW.id := OLD.id;
+  NEW.employer_id := OLD.employer_id;
+  NEW.created_at := OLD.created_at;
+  RETURN NEW;
+END;
+$$;
+DROP TRIGGER IF EXISTS trg_protect_job_row ON public.jobs;
+CREATE TRIGGER trg_protect_job_row BEFORE UPDATE ON public.jobs
+  FOR EACH ROW EXECUTE FUNCTION public.protect_job_row();
+
+-- ─────────────────────────────────────────────────────────────
+-- 13. job applications: applicants cannot approve themselves
+-- ─────────────────────────────────────────────────────────────
+ALTER TABLE public.job_applications ENABLE ROW LEVEL SECURITY;
+DO $$
+DECLARE pol RECORD;
+BEGIN
+  FOR pol IN SELECT policyname FROM pg_policies WHERE schemaname='public' AND tablename='job_applications' LOOP
+    EXECUTE format('DROP POLICY IF EXISTS %I ON public.job_applications', pol.policyname);
+  END LOOP;
+END $$;
+
+CREATE POLICY "applications_select_own" ON public.job_applications
+  FOR SELECT TO authenticated USING (applicant_id = auth.uid() OR public.prolink_is_admin());
+
+CREATE POLICY "applications_select_employer" ON public.job_applications
+  FOR SELECT TO authenticated USING (
+    EXISTS (
+      SELECT 1 FROM public.jobs j
+      WHERE j.id = job_applications.job_id AND j.employer_id = auth.uid()
+    )
+  );
+
+CREATE POLICY "applications_insert_own" ON public.job_applications
+  FOR INSERT TO authenticated WITH CHECK (applicant_id = auth.uid());
+
+CREATE POLICY "applications_update_own" ON public.job_applications
+  FOR UPDATE TO authenticated
+  USING (applicant_id = auth.uid())
+  WITH CHECK (applicant_id = auth.uid() AND status = 'pending');
+
+CREATE POLICY "applications_update_employer" ON public.job_applications
+  FOR UPDATE TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.jobs j
+      WHERE j.id = job_applications.job_id AND j.employer_id = auth.uid()
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.jobs j
+      WHERE j.id = job_applications.job_id AND j.employer_id = auth.uid()
+    )
+  );
+
+CREATE OR REPLACE FUNCTION public.protect_job_application_row()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF public.prolink_is_admin() THEN
+    RETURN NEW;
+  END IF;
+
+  IF NEW.applicant_id IS DISTINCT FROM OLD.applicant_id OR NEW.job_id IS DISTINCT FROM OLD.job_id THEN
+    RAISE EXCEPTION 'application identity cannot be changed';
+  END IF;
+
+  IF auth.uid() = OLD.applicant_id THEN
+    IF NEW.status IS DISTINCT FROM 'pending' THEN
+      RAISE EXCEPTION 'applicants cannot change application status';
+    END IF;
+  ELSIF NOT EXISTS (
+    SELECT 1 FROM public.jobs j
+    WHERE j.id = OLD.job_id AND j.employer_id = auth.uid()
+  ) THEN
+    RAISE EXCEPTION 'not authorized to update this application';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS protect_job_application_row_trigger ON public.job_applications;
+CREATE TRIGGER protect_job_application_row_trigger
+BEFORE UPDATE ON public.job_applications
+FOR EACH ROW EXECUTE FUNCTION public.protect_job_application_row();
+
+-- ─────────────────────────────────────────────────────────────
+-- 14. profile privacy: public discovery and authorized private views
+-- ─────────────────────────────────────────────────────────────
+CREATE OR REPLACE FUNCTION public.prolink_can_view_private_profile(p_user_id uuid)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT
+    auth.uid() = p_user_id
+    OR public.prolink_is_admin()
+    OR COALESCE((
+      SELECT p.has_support_access FROM public.profiles p WHERE p.id = auth.uid()
+    ), false)
+    OR EXISTS (
+      SELECT 1
+      FROM public.job_applications a
+      JOIN public.jobs j ON j.id = a.job_id
+      WHERE a.applicant_id = p_user_id AND j.employer_id = auth.uid()
+    );
+$$;
+
+REVOKE ALL ON FUNCTION public.prolink_can_view_private_profile(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.prolink_can_view_private_profile(uuid) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.prolink_get_my_profile()
+RETURNS SETOF public.profiles
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT * FROM public.profiles WHERE id = auth.uid();
+$$;
+
+REVOKE ALL ON FUNCTION public.prolink_get_my_profile() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.prolink_get_my_profile() TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.prolink_get_profile(p_user_id uuid)
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_profile public.profiles;
+  v_public_fields text[] := ARRAY[
+    'id', 'name', 'avatar_url', 'cover_url', 'role', 'title', 'display_title',
+    'specialty', 'company_name', 'bio', 'location', 'skills', 'is_pro',
+    'is_available', 'open_to', 'is_active', 'created_at', 'website'
+  ];
+BEGIN
+  SELECT * INTO v_profile FROM public.profiles WHERE id = p_user_id;
+  IF NOT FOUND THEN
+    RETURN NULL;
+  END IF;
+
+  IF auth.uid() = p_user_id OR public.prolink_is_admin() THEN
+    RETURN to_jsonb(v_profile);
+  END IF;
+
+  IF public.prolink_can_view_private_profile(p_user_id) THEN
+    RETURN to_jsonb(v_profile) - ARRAY[
+      'is_admin', 'has_support_access', 'has_erp_access', 'has_calls_access'
+    ];
+  END IF;
+
+  RETURN COALESCE((
+    SELECT jsonb_object_agg(e.key, e.value)
+    FROM jsonb_each(to_jsonb(v_profile)) AS e(key, value)
+    WHERE e.key = ANY(v_public_fields)
+  ), '{}'::jsonb);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.prolink_get_profile(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.prolink_get_profile(uuid) TO anon, authenticated;
+
+DROP FUNCTION IF EXISTS public.prolink_get_private_profile(uuid);
+
+CREATE OR REPLACE FUNCTION public.prolink_list_admin_ids()
+RETURNS TABLE(id uuid)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT p.id FROM public.profiles p
+  WHERE p.is_admin = true OR p.role IN ('admin', 'superadmin');
+$$;
+
+REVOKE ALL ON FUNCTION public.prolink_list_admin_ids() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.prolink_list_admin_ids() TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.prolink_admin_profiles()
+RETURNS SETOF public.profiles
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF NOT public.prolink_is_admin() THEN
+    RAISE EXCEPTION 'admin access required';
+  END IF;
+  RETURN QUERY SELECT * FROM public.profiles;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.prolink_admin_profiles() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.prolink_admin_profiles() TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.prolink_support_profiles()
+RETURNS SETOF public.profiles
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF NOT (public.prolink_is_admin() OR COALESCE((
+    SELECT p.has_support_access FROM public.profiles p WHERE p.id = auth.uid()
+  ), false)) THEN
+    RAISE EXCEPTION 'support access required';
+  END IF;
+  RETURN QUERY SELECT * FROM public.profiles;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.prolink_support_profiles() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.prolink_support_profiles() TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.prolink_phone_exists(p_phone text)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT EXISTS (SELECT 1 FROM public.profiles WHERE phone = p_phone);
+$$;
+
+REVOKE ALL ON FUNCTION public.prolink_phone_exists(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.prolink_phone_exists(text) TO anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.prolink_set_user_access(
+  p_user_id uuid,
+  p_field text,
+  p_value boolean
+)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF NOT public.prolink_is_admin() THEN
+    RAISE EXCEPTION 'admin access required';
+  END IF;
+  IF p_field NOT IN ('is_admin', 'is_pro', 'has_support_access', 'has_erp_access', 'has_calls_access') THEN
+    RAISE EXCEPTION 'unsupported access field';
+  END IF;
+  IF p_field = 'is_admin' AND p_value = false AND NOT EXISTS (
+    SELECT 1 FROM public.profiles
+    WHERE id <> p_user_id AND (is_admin = true OR role IN ('admin', 'superadmin'))
+  ) THEN
+    RAISE EXCEPTION 'cannot remove the last administrator';
+  END IF;
+
+  IF p_field = 'is_admin' THEN
+    EXECUTE format(
+      'UPDATE public.profiles SET is_admin = $1, role = CASE WHEN $1 THEN role WHEN role IN (''admin'', ''superadmin'') THEN ''seeker'' ELSE role END WHERE id = $2',
+      p_field
+    ) USING p_value, p_user_id;
+  ELSE
+    EXECUTE format('UPDATE public.profiles SET %I = $1 WHERE id = $2', p_field)
+      USING p_value, p_user_id;
+  END IF;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.prolink_set_user_access(uuid, text, boolean) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.prolink_set_user_access(uuid, text, boolean) TO authenticated;
+
+REVOKE SELECT ON public.profiles FROM PUBLIC, anon, authenticated;
+
+DO $$
+DECLARE
+  v_column text;
+  v_public_columns text[] := ARRAY[
+    'id', 'name', 'avatar_url', 'cover_url', 'role', 'title', 'display_title',
+    'specialty', 'company_name', 'bio', 'location', 'skills', 'is_pro',
+    'is_available', 'open_to', 'is_active', 'created_at', 'website'
+  ];
+BEGIN
+  FOREACH v_column IN ARRAY v_public_columns LOOP
+    IF EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'profiles' AND column_name = v_column
+    ) THEN
+      EXECUTE format('GRANT SELECT (%I) ON public.profiles TO anon, authenticated', v_column);
+    END IF;
+  END LOOP;
+END $$;
+
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime') THEN
+    EXECUTE 'ALTER PUBLICATION supabase_realtime DROP TABLE IF EXISTS public.profiles';
+  END IF;
+END $$;
+
+COMMIT;

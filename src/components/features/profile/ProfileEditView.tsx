@@ -121,19 +121,6 @@ export const ProfileEditView: React.FC<ProfileEditViewProps> = ({
         console.log("⚡ [ProfileEditView] Realtime role_change_requests update:", payload);
         checkPending();
       })
-      .on('postgres_changes', {
-        event: '*',
-        schema: 'public',
-        table: 'profiles',
-        filter: `id=eq.${effectiveUserId}`
-      }, (payload) => {
-        console.log("⚡ [ProfileEditView] Realtime profiles update:", payload);
-        const updated = payload.new as any;
-        if (updated?.role) {
-          handleFieldChange('role', updated.role);
-        }
-        checkPending();
-      })
       .subscribe();
 
     return () => {

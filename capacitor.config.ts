@@ -8,11 +8,7 @@ const config: CapacitorConfig = {
     androidScheme: 'https'
   },
   android: {
-    // Allow mixed content for Supabase Storage uploads
-    allowMixedContent: true,
-    // Use modern WebView for better file picker support
     captureInput: true,
-    // Ensure proper keyboard behavior
     windowSoftInputMode: 'adjustResize',
   },
   plugins: {

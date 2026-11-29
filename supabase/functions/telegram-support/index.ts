@@ -78,25 +78,24 @@ serve(async (req: Request) => {
     switch (action) {
       case 'notify': {
         if (!settings.botToken || !settings.chatId) return json({ ok: false, error: 'Telegram not configured' });
-        const content = String(params.content || '').slice(0, 4000);
+        const content = String(params.content || '').trim().slice(0, 3000);
         if (!content) return json({ ok: false, error: 'Empty content' }, 400);
 
-        const text = `🎧 *رسالة دعم فني جديدة عبر ProLink*
+        const text = `رسالة دعم فني جديدة عبر ProLink
 ━━━━━━━━━━━━━━━━━━
-👤 *المرسل:* ${params.userName || profile?.name || 'مستخدم المنصة'} (${params.userRole || profile?.role || 'مستخدم'})
-📞 *الهاتف:* \`${params.userPhone || profile?.phone || 'غير متوفر'}\`
-🆔 *معرف المستخدم:* \`${user.id}\`
-🕒 *التوقيت:* ${new Date().toLocaleString('ar-IQ')}
+المرسل: ${profile?.name || 'مستخدم المنصة'} (${profile?.role || 'مستخدم'})
+الهاتف: ${profile?.phone || 'غير متوفر'}
+معرف المستخدم: ${user.id}
+التوقيت: ${new Date().toLocaleString('ar-IQ')}
 
-💬 *نص الاستفسار:*
+نص الاستفسار:
 ${content}
 ━━━━━━━━━━━━━━━━━━
-💡 _يمكنك متابعة الرد من لوحة تحكم ProLink أو مباشرة من تيليجرام._`;
+يمكنك متابعة الرد من لوحة تحكم ProLink أو مباشرة من تيليجرام.`;
 
         const data = await tgCall(settings.botToken, 'sendMessage', {
           chat_id: settings.chatId,
           text,
-          parse_mode: 'Markdown',
         });
 
         if (data.ok && data.result?.message_id && params.messageId) {
@@ -114,8 +113,6 @@ ${content}
 
       case 'sync': {
         if (!settings.botToken) return json({ ok: true, synced: 0 });
-        // Non-admins may only sync replies addressed to themselves.
-        const filterUserId = isAdmin ? (params.filterUserId || null) : user.id;
 
         const data = await tgCall(settings.botToken, 'getUpdates', {});
         if (!data.ok || !Array.isArray(data.result)) return json({ ok: true, synced: 0 });
@@ -130,10 +127,10 @@ ${content}
           const replyToText = msg.reply_to_message.text || '';
           const userMatch = replyToText.match(/معرف المستخدم:[\s*`]*([a-f0-9\-]{36})/i);
           const targetUserId = userMatch ? userMatch[1].trim() : null;
-          if (targetUserId && (!filterUserId || filterUserId === targetUserId)) {
+          if (targetUserId) {
             validReplies.push({
               updateId: u.update_id,
-              text: msg.text.trim(),
+              text: msg.text.trim().slice(0, 4000),
               targetUserId,
               telegramFrom: msg.from?.username ? `@${msg.from.username}` : (msg.from?.first_name || 'الدعم الفني'),
               telegramMessageId: msg.message_id,
@@ -152,7 +149,15 @@ ${content}
         if (!adminSenderId) return json({ ok: true, synced: 0 });
 
         let synced = 0;
+        let hasInsertFailure = false;
         for (const item of validReplies) {
+          const { data: existing } = await admin
+            .from('support_messages')
+            .select('id')
+            .eq('metadata->>telegram_update_id', String(item.updateId))
+            .maybeSingle();
+          if (existing) continue;
+
           const { error } = await admin.from('support_messages').insert({
             sender_id: adminSenderId,
             receiver_id: item.targetUserId,
@@ -165,10 +170,11 @@ ${content}
               telegram_update_id: item.updateId,
             },
           });
-          if (!error) synced++;
+          if (error) hasInsertFailure = true;
+          else synced++;
         }
 
-        if (maxUpdateId > 0 && synced > 0) {
+        if (maxUpdateId > 0 && !hasInsertFailure) {
           await tgCall(settings.botToken, 'getUpdates', { offset: maxUpdateId + 1 });
         }
         return json({ ok: true, synced });
@@ -218,7 +224,14 @@ _منصة ProLink للتوظيف والخدمات المهنية_`;
 
       case 'get-config': {
         if (!isAdmin) return json({ error: 'Forbidden' }, 403);
-        return json({ ok: true, config: settings });
+        return json({
+          ok: true,
+          config: {
+            handle: settings.handle,
+            chatId: settings.chatId,
+            botTokenConfigured: !!settings.botToken,
+          },
+        });
       }
 
       case 'save-config': {
@@ -232,7 +245,14 @@ _منصة ProLink للتوظيف والخدمات المهنية_`;
 
         const { error } = await admin.from('platform_settings').upsert(rows, { onConflict: 'key' });
         if (error) return json({ ok: false, error: error.message });
-        return json({ ok: true, config: await getSettings() });
+        return json({
+          ok: true,
+          config: {
+            handle: rows.find(row => row.key === 'telegram_support_handle')?.value || settings.handle,
+            chatId: rows.find(row => row.key === 'telegram_chat_id')?.value || settings.chatId,
+            botTokenConfigured: !!(rows.find(row => row.key === 'telegram_bot_token')?.value || settings.botToken),
+          },
+        });
       }
 
       case 'purge': {
