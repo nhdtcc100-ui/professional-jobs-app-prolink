@@ -2088,6 +2088,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   useEffect(() => {
     let isInitialized = false;
+    const loadingTimeout = setTimeout(() => {
+      isInitialized = true;
+      setLoading(false);
+    }, 10000);
 
     // ── ① جلب الجلسة الحالية فوراً (بدون انتظار onAuthStateChange) ─────────
     const initSession = async () => {
@@ -2097,6 +2101,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           const u = session.user;
           setUser(u as any);
           let { data: profile } = await authService.getProfile(u.id);
+          if (!profile) {
+            await authService.ensureProfile(u.id, {
+              name: u.user_metadata?.full_name ||
+                    u.user_metadata?.name ||
+                    u.email?.split('@')[0] ||
+                    'مستخدم',
+              email: u.email || '',
+              phone: u.user_metadata?.phone || '',
+              role: u.user_metadata?.role || '',
+            });
+            const retry = await authService.getProfile(u.id);
+            profile = retry.data;
+          }
           if (profile) {
             const mapped = mapProfile(profile);
             setAppUser(mapped);
@@ -2111,6 +2128,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       } catch (e) {
         console.warn('[AppContext] initSession error:', e);
       } finally {
+        clearTimeout(loadingTimeout);
         isInitialized = true;
         setLoading(false);
       }
@@ -2230,7 +2248,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setLoading(false);
       }
     });
-    return () => subscription.unsubscribe();
+    return () => {
+      clearTimeout(loadingTimeout);
+      subscription.unsubscribe();
+    };
   }, []);
 
   // ── Capacitor App Lifecycle: refresh data when app returns to foreground ──

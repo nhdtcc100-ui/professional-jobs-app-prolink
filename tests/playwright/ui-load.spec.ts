@@ -209,8 +209,9 @@ test('اختيار صورة من مكتبة الهاتف ثم رفعها ونش�
 });
 
 for (const scenario of [
-  { name: 'الحفاظ على حساب الباحث المسجل عند وجود دور قديم في بيانات المصادقة', storedRole: 'seeker' },
-  { name: 'دخول الحسابات القديمة بلا دور كباحث دون شاشة اختيار الدور', storedRole: '' },
+  { name: 'الحفاظ على حساب الباحث المسجل عند وجود دور قديم في بيانات المصادقة', storedRole: 'seeker', rpcStatus: 200 },
+  { name: 'دخول الحسابات القديمة بلا دور كباحث دون شاشة اختيار الدور', storedRole: '', rpcStatus: 200 },
+  { name: 'فتح الحساب عند غياب دالة البروفايل في الإنتاج', storedRole: 'seeker', rpcStatus: 404 },
 ]) {
   test(scenario.name, async ({ page }) => {
     const userId = '33333333-3333-4333-8333-333333333333';
@@ -223,6 +224,7 @@ for (const scenario of [
       is_admin: false,
     };
     const roleUpdates: unknown[] = [];
+    let fallbackUsed = false;
 
     await page.addInitScript(({ userId, profile }) => {
       const now = Math.floor(Date.now() / 1000);
@@ -244,14 +246,17 @@ for (const scenario of [
 
     await page.route('**/rest/v1/rpc/prolink_get_my_profile', async (route) => {
       await route.fulfill({
-        status: 200,
+        status: scenario.rpcStatus,
         contentType: 'application/json',
-        body: JSON.stringify(profile),
+        body: JSON.stringify(scenario.rpcStatus === 200 ? profile : { message: 'Not found' }),
       });
     });
 
     await page.route('**/rest/v1/profiles?*', async (route) => {
       if (route.request().method() === 'GET') {
+        if (new URL(route.request().url()).searchParams.get('id') === `eq.${userId}`) {
+          fallbackUsed = true;
+        }
         await route.fulfill({
           status: 200,
           contentType: 'application/json',
@@ -276,8 +281,40 @@ for (const scenario of [
     await expect(page.getByText('حدّد كيف ستستخدم المنصة لتُخصَّص لك الواجهة والصلاحيات المناسبة', { exact: true })).toHaveCount(0);
     expect(roleUpdates).not.toContain('employer');
     if (scenario.storedRole) expect(roleUpdates).toHaveLength(0);
+    if (scenario.rpcStatus === 404) expect(fallbackUsed).toBe(true);
   });
 }
+
+test('عرض خطأ قابل لإعادة المحاولة عند تعذر تحميل البروفايل', async ({ page }) => {
+  const userId = '44444444-4444-4444-8444-444444444444';
+
+  await page.addInitScript((userId) => {
+    const now = Math.floor(Date.now() / 1000);
+    localStorage.setItem('prolink_v2_auth_session', JSON.stringify({
+      access_token: `eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.${btoa(JSON.stringify({ sub: userId, exp: 1999999999 }))}.test-signature`,
+      refresh_token: 'test-refresh-token',
+      expires_at: now + 3600,
+      token_type: 'bearer',
+      user: { id: userId, email: 'recovery@example.com', user_metadata: {} },
+    }));
+  }, userId);
+
+  await page.route('**/rest/v1/rpc/prolink_get_my_profile', async (route) => {
+    await route.fulfill({ status: 404, contentType: 'application/json', body: '{"message":"Not found"}' });
+  });
+  await page.route('**/rest/v1/profiles**', async (route) => {
+    if (route.request().method() === 'GET') {
+      await route.fulfill({ status: 503, contentType: 'application/json', body: '{"message":"Unavailable"}' });
+      return;
+    }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+  });
+
+  await page.goto(APP_URL, { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('heading', { name: 'تعذر تحميل بيانات الحساب' })).toBeVisible({ timeout: 15000 });
+  await expect(page.getByRole('button', { name: 'إعادة المحاولة' })).toBeVisible();
+  await expect(page.getByText('جاري التحميل في منصة عمل...', { exact: true })).toHaveCount(0);
+});
 
 test('فتح تفاصيل وظيفة بسرعة', async ({ page }) => {
   await openGuestHome(page);

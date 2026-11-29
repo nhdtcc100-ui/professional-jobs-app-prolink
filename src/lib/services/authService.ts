@@ -385,10 +385,20 @@ export const authService = {
 
   // ── Get Profile (admin status read from DB, never hardcoded) ─────────────────
   async getProfile(userId: string) {
-    const { data, error } = await supabase
+    let result = await supabase
       .rpc('prolink_get_my_profile')
       .maybeSingle() as any;
 
+    if (result.error || !result.data) {
+      const fallback = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('id', userId)
+        .maybeSingle() as any;
+      if (fallback.data || fallback.error) result = fallback;
+    }
+
+    const { data, error } = result;
     if (data) {
       // ✅ Admin status comes ONLY from DB column `is_admin` — never from client logic
       const isAdmin = data.is_admin === true;
