@@ -394,6 +394,20 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
         };
         try {
           window.dispatchEvent(new CustomEvent('prolink_application_updated', { detail: mergedUpdatedApp }));
+          // 🔄 Sync updated personal info back to the global appUser state
+          const profileFields: Record<string, any> = {};
+          if (applicantDataPayload.name !== undefined)     profileFields.name     = applicantDataPayload.name;
+          if (applicantDataPayload.phone !== undefined)    profileFields.phone    = applicantDataPayload.phone;
+          if (applicantDataPayload.title !== undefined)    profileFields.title    = applicantDataPayload.title;
+          if (applicantDataPayload.location !== undefined) profileFields.location = applicantDataPayload.location;
+          if (applicantDataPayload.bio !== undefined)      profileFields.bio      = applicantDataPayload.bio;
+          if (applicantDataPayload.industry !== undefined) profileFields.industry = applicantDataPayload.industry;
+          if (fullExperience)  profileFields.experience = fullExperience;
+          if (finalEducation)  profileFields.education  = finalEducation;
+          if (applicantSkills?.length) profileFields.skills = applicantSkills;
+          if (Object.keys(profileFields).length > 0) {
+            window.dispatchEvent(new CustomEvent('prolink_profile_updated', { detail: profileFields }));
+          }
         } catch (_) {}
         addToast('تم حفظ التعديلات وإشعار صاحب العمل بنجاح! 🚀', 'success');
         setSubmitError(null);

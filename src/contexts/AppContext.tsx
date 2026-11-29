@@ -1124,6 +1124,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => window.removeEventListener('prolink_role_updated', onRoleUpdated);
   }, [user?.id]);
 
+  // 🔄 Merge profile fields updated via application edit back into appUser
+  useEffect(() => {
+    const onProfileUpdated = (e: any) => {
+      const fields = e.detail as Record<string, any>;
+      if (fields && typeof fields === 'object' && Object.keys(fields).length > 0) {
+        setAppUser((prev: any) => prev ? { ...prev, ...fields } : prev);
+      }
+    };
+    window.addEventListener('prolink_profile_updated', onProfileUpdated);
+    return () => window.removeEventListener('prolink_profile_updated', onProfileUpdated);
+  }, []);
+
   const fetchAllData = async (silent = false, explicitUserId?: string, force = false) => {
     if (isFetchingAllData.current) {
       if (!force) return;

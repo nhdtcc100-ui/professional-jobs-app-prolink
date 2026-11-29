@@ -602,6 +602,32 @@ export const jobService = {
         );
       }
 
+      // ── Update profiles table with changed personal fields ──────────────
+      if (applicantId) {
+        try {
+          const profileUpdate: Record<string, any> = {};
+          if (applicantData.name !== undefined)     profileUpdate.name     = applicantData.name;
+          if (applicantData.phone !== undefined)    profileUpdate.phone    = applicantData.phone;
+          if (applicantData.title !== undefined)    profileUpdate.title    = applicantData.title;
+          if (applicantData.location !== undefined) profileUpdate.location = applicantData.location;
+          if (applicantData.bio !== undefined)      profileUpdate.bio      = applicantData.bio;
+          if (applicantData.industry !== undefined) profileUpdate.industry = applicantData.industry;
+          if (data.experience !== undefined)        profileUpdate.experience = experienceText;
+          if (data.education !== undefined)         profileUpdate.education  = educationText;
+          if (data.skills !== undefined)            profileUpdate.skills     = skillsList;
+          if (applicantData.prevWorks !== undefined)  profileUpdate.prev_works        = applicantData.prevWorks;
+          if (applicantData.workExperiences !== undefined) profileUpdate.work_experiences = applicantData.workExperiences;
+          if (Object.keys(profileUpdate).length > 0) {
+            await (supabase.from('profiles') as any)
+              .update(profileUpdate)
+              .eq('id', applicantId);
+          }
+        } catch (_profileErr) {
+          // non-fatal – job_applications already updated
+          console.warn('[jobService.updateApplication] profiles update skipped:', _profileErr);
+        }
+      }
+
       return res;
     });
   },

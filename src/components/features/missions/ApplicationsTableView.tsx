@@ -311,6 +311,8 @@ function ApplicationsListViewContent({
     setEditPhone(data.phone || appUser?.phone || '');
     setEditCvFileObj(null);
     setIsUploadingEditCv(false);
+    // إغلاق overlay التفاصيل إذا كان مفتوحاً لتجنب التداخل
+    setSelectedAppIndex(null);
     if (setIsEditingApp) setIsEditingApp(true);
   };
 
@@ -354,6 +356,29 @@ function ApplicationsListViewContent({
       };
     }
   }, [selectedAppIndex]);
+
+  // 🛡️ إخفاء الشريط السفلي والعلوي عند فتح overlay تفاصيل الطلب
+  // setIsEditingApp(false) تُدار فقط عبر closeEditModal لتجنب التعارض
+  useEffect(() => {
+    if (selectedAppIndex !== null) {
+      if (setIsEditingApp) setIsEditingApp(true);
+      document.body.classList.add('hide-bottom-nav');
+    } else {
+      document.body.classList.remove('hide-bottom-nav');
+      // Note: setIsEditingApp(false) is intentionally NOT called here —
+      // closeEditModal() handles that to avoid racing with openEditModal().
+    }
+    return () => {
+      document.body.classList.remove('hide-bottom-nav');
+    };
+  }, [selectedAppIndex]);
+
+  // 🛡️ استعادة البار عند إغلاق كلا الـ overlays
+  useEffect(() => {
+    if (selectedAppIndex === null && !editingApp) {
+      if (setIsEditingApp) setIsEditingApp(false);
+    }
+  }, [selectedAppIndex, editingApp]);
 
   // 🛡️ الاستماع لأحداث العودة للطلب أو الربط العميق من الإشعارات أو الملف الشخصي
   useEffect(() => {

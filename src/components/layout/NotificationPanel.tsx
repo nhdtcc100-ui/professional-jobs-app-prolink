@@ -448,7 +448,7 @@ const NotificationItemRow: React.FC<ItemRowProps> = ({
         exit={{ opacity: 0, x: 100 }}
         transition={{ duration: 0.2, delay: Math.min(idx * 0.02, 0.2) }}
         onClick={() => onManualClick(n)}
-        className={`relative z-10 px-4 py-3.5 flex items-start gap-3 cursor-pointer transition-all group border-b border-slate-100/80 dark:border-slate-800/60 ${
+        className={`relative z-10 px-[clamp(0.625rem,3vw,1rem)] py-[clamp(0.625rem,2vw,0.875rem)] flex items-start gap-2.5 cursor-pointer transition-all group border-b border-slate-100/80 dark:border-slate-800/60 w-full overflow-hidden ${
           isRead
             ? 'bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800'
             : 'bg-[#f0f7ff] dark:bg-[#132337] hover:bg-[#e6f1fe] dark:hover:bg-[#1a2f48] font-medium'
@@ -847,14 +847,15 @@ export const NotificationPanel: React.FC<NotificationPanelProps> = ({
         className="fixed left-3 right-3 sm:left-auto sm:right-6 md:right-10 z-[10000] pointer-events-auto shadow-2xl"
         style={{
           top: 'calc(env(safe-area-inset-top, 0px) + var(--topbar-h, 64px) + clamp(0.25rem, 1vh, 0.625rem))',
-          width: 'min(calc(100vw - 1.5rem), clamp(20rem, 42vw, 28rem))',
+          width: 'min(calc(100vw - 1.5rem), clamp(18rem, 90vw, 28rem))',
           maxWidth: 'calc(100vw - 1.5rem)',
         }}
       >
         <div
           className="bg-white/98 dark:bg-slate-900/98 backdrop-blur-2xl rounded-[1.5rem] sm:rounded-[2rem] shadow-2xl border border-slate-200/90 dark:border-slate-800 overflow-hidden ring-1 ring-black/10 flex flex-col"
           style={{
-            maxHeight: 'calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - var(--topbar-h, 64px) - var(--bottomnav-h, 88px) - 1rem)',
+            maxHeight: 'min(calc(100dvh - 10rem), 85dvh)',
+            minHeight: '12rem',
           }}
         >
           
