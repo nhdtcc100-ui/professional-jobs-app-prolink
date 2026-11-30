@@ -1,7 +1,8 @@
+@import url('https://fonts.googleapis.com/css2?family=Noto+Kufi+Arabic:wght@300;400;500;600;700;800;900&family=Cairo:wght@400;600;700;800;900&display=swap');
 @import "tailwindcss";
 
 :root {
-  font-family: 'Cairo Variable', 'Cairo', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
+  font-family: 'Noto Kufi Arabic', 'Cairo', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
   /* Safe-area inset variables for Capacitor / iOS / Android */
   --sat: env(safe-area-inset-top, 0px);
   --sab: env(safe-area-inset-bottom, 0px);
@@ -89,7 +90,7 @@ html::-webkit-scrollbar-thumb:hover, body::-webkit-scrollbar-thumb:hover {
 }
 
 body {
-  font-family: 'Cairo Variable', 'Cairo', sans-serif !important;
+  font-family: 'Noto Kufi Arabic', 'Cairo', sans-serif !important;
 }
 
 /* =========================================  
@@ -164,7 +165,7 @@ body {
 @variant dark (&:where(.dark, .dark *));
 
 :root {
-  --font-sans: "Cairo Variable", "Cairo", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Cairo", ui-sans-serif, system-ui, sans-serif;
   --pro-blue: #0a66c2;
   --pro-blue-dark: #004182;
   --pro-bg-soft: #f9fafb;
@@ -178,7 +179,7 @@ body {
 }
 
 body {
-  font-family: 'Cairo Variable', 'Cairo', sans-serif;
+  font-family: "Cairo", sans-serif;
   background-color: var(--pro-bg-soft);
   color: #1e293b;
   margin: 0;

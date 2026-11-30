@@ -155,7 +155,7 @@ export interface JobApplication {
   applicant_id: string;
   applicant_name: string;
   applicant_avatar: string;
-  status: 'pending' | 'reviewed' | 'accepted' | 'approved' | 'rejected' | 'declined' | 'refused' | 'under_review' | 'reviewing' | 'new';
+  status: 'pending' | 'approved' | 'rejected';
   cover_letter?: string;
   cv_url?: string;
   created_at: any;

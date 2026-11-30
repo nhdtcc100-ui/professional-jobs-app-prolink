@@ -45,12 +45,6 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
-	<key>NSCameraUsageDescription</key>
-	<string>نحتاج إذن الكاميرا لالتقاط صور مشاركتها في منشوراتك.</string>
-	<key>NSPhotoLibraryUsageDescription</key>
-	<string>نحتاج إذن مكتبة الصور لاختيار صورة ومشاركتها في منشوراتك.</string>
-	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>نحتاج إذن حفظ الصور لإضافة الصور التي تلتقطها إلى مكتبتك.</string>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
 </dict>

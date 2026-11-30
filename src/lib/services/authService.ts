@@ -4,18 +4,21 @@ import { rateLimiter } from '../security/rateLimiter';
 import { serverRateLimiter } from '../security/serverRateLimiter';
 import { sanitizeInput, validateEmail, validatePassword } from '../security/inputValidator';
 
-// Admin privileges are changed only through the server-authorized prolink_set_user_access RPC.
-
-const PUBLIC_PROFILE_COLUMNS = [
-  'id', 'name', 'avatar_url', 'cover_url', 'role', 'title', 'display_title',
-  'specialty', 'company_name', 'bio', 'location', 'skills', 'is_pro',
-  'is_available', 'open_to', 'is_active', 'created_at', 'website',
-].join(',');
-
-const normalizeProfileRole = (role: unknown): 'seeker' | 'employer' | 'freelancer' =>
-  role === 'employer' || role === 'freelancer' ? role : 'seeker';
-
-let profileRpcUnavailable = false;
+/**
+ * 🔑 Admin Role System
+ * ─────────────────────────────────────────────────────────────────────────────
+ * Admin status is determined by the `is_admin` column in the `profiles` table.
+ * This column is NEVER set by the client — only via Supabase SQL Editor by the
+ * database owner. The client only reads it.
+ *
+ * To grant admin to a user, run this in Supabase SQL Editor:
+ *   UPDATE profiles SET is_admin = true WHERE id = '<user-uuid>';
+ *
+ * To revoke:
+ *   UPDATE profiles SET is_admin = false WHERE id = '<user-uuid>';
+ *
+ * RLS ensures users cannot set their own is_admin to true.
+ */
 
 /**
  * 📨 Email Confirmation Flow
@@ -23,10 +26,12 @@ let profileRpcUnavailable = false;
  * تدفق التسجيل بالبريد الإلكتروني (مع تأكيد البريد مُفعَّل):
  *
  * 1. emailSignUp()     → Supabase ينشئ auth.users + يرسل بريد تأكيد
- * 2. DB Trigger        → يُنشئ profile تلقائياً مع الدور المختار عند التسجيل
+ * 2. DB Trigger        → يُنشئ profile (role=NULL) تلقائياً
  * 3. المستخدم يفتح الرابط → Supabase يُطلق SIGNED_IN event
- * 4. onAuthStateChange → getProfile() → قراءة الدور من profiles
- * 5. المستخدم يدخل التطبيق مباشرة بشاشة الدخول القديمة ✅
+ * 4. onAuthStateChange → getProfile() → profile موجود (role=NULL)
+ * 5. needsRole = true  → شاشة اختيار الدور
+ * 6. selectRole()      → يُحدِّث role في profiles
+ * 7. المستخدم يدخل التطبيق ✅
  */
 
 export const authService = {
@@ -100,11 +105,12 @@ export const authService = {
 
   // ── Email Sign Up ────────────────────────────────────────────────────────────
   /**
-   * ✅ تدفق التسجيل القديم:
+   * ✅ التدفق الصحيح (مع تأكيد البريد):
    * - ينشئ مستخدماً في auth.users
-   * - DB Trigger يُنشئ profile تلقائياً
+   * - DB Trigger يُنشئ profile تلقائياً (role=NULL)
    * - يُرسَل بريد التأكيد
-   * - بعد التأكيد: onAuthStateChange → قراءة البروفايل والدخول للتطبيق
+   * - المستخدم يُوجَّه لرسالة "تحقق من بريدك"
+   * - بعد التأكيد: onAuthStateChange → شاشة اختيار الدور
    */
   async emailSignUp(email: string, pass: string, name?: string, role: string = '') {
     const cleanEmail = sanitizeInput(email, 255).toLowerCase();
@@ -164,22 +170,23 @@ export const authService = {
         .maybeSingle();
 
       if (existing) {
-        if (!existing.role && userData.role) {
-          await supabase.from('profiles').update({ role: normalizeProfileRole(userData.role) }).eq('id', userId);
+        // إذا كان الحساب موجوداً ولكن الدور فارغ أو تم تحديد دور جديد أثناء التسجيل
+        if (userData.role && existing.role !== userData.role) {
+          await supabase.from('profiles').update({ role: userData.role }).eq('id', userId);
         }
         return;
       }
 
-      const { error } = await supabase.from('profiles').insert({
+      // إنشاء profile مع الدور المختار
+      await supabase.from('profiles').insert({
         id: userId,
         name: sanitizeInput(userData.name, 100),
         email: userData.email,
         phone: userData.phone || '',
-        role: normalizeProfileRole(userData.role),
+        role: userData.role || 'seeker',
         is_pro: false,
         bio: ''
       } as any);
-      if (error) throw error;
     } catch (err) {
       // نتجاهل الأخطاء (ON CONFLICT في الـ Trigger يعالجها)
       console.warn('[authService.ensureProfile] Skipped:', (err as Error).message);
@@ -260,11 +267,13 @@ export const authService = {
     // ── 2. في وضع إنشاء الحساب (signup) ────────────────────────────────────────
     // تحقق أولاً هل يوجد حساب مسجل مسبقاً بنفس رقم الهاتف لمنع تكرار المستخدمين
     try {
-      const { data: phoneExists, error: phoneCheckError } = await supabase
-        .rpc('prolink_phone_exists', { p_phone: cleanPhone });
-      if (phoneCheckError) throw phoneCheckError;
+      const { data: existingProfiles } = await supabase
+        .from('profiles')
+        .select('id, phone')
+        .eq('phone', cleanPhone)
+        .limit(1);
 
-      if (phoneExists) {
+      if (existingProfiles && existingProfiles.length > 0) {
         throw new Error('⚠️ رقم الهاتف هذا مسجل مسبقاً بالفعل في المنصة. يرجى التبديل إلى "تسجيل الدخول" وإدخال كلمة المرور.');
       }
     } catch (checkErr: any) {
@@ -396,35 +405,12 @@ export const authService = {
 
   // ── Get Profile (admin status read from DB, never hardcoded) ─────────────────
   async getProfile(userId: string) {
-    let result: any = { data: null, error: null };
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', userId)
+      .maybeSingle() as any;
 
-    if (!profileRpcUnavailable) {
-      result = await supabase
-        .rpc('prolink_get_my_profile')
-        .maybeSingle() as any;
-      if (result.error?.status === 404 || result.error?.code === 'PGRST202') {
-        profileRpcUnavailable = true;
-      }
-    }
-
-    if (profileRpcUnavailable || result.error || !result.data) {
-      let fallback = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', userId)
-        .maybeSingle() as any;
-      if (fallback.error) {
-        const publicFallback = await supabase
-          .from('profiles')
-          .select(PUBLIC_PROFILE_COLUMNS)
-          .eq('id', userId)
-          .maybeSingle() as any;
-        if (publicFallback.data || publicFallback.error) fallback = publicFallback;
-      }
-      if (fallback.data || fallback.error) result = fallback;
-    }
-
-    const { data, error } = result;
     if (data) {
       // ✅ Admin status comes ONLY from DB column `is_admin` — never from client logic
       const isAdmin = data.is_admin === true;

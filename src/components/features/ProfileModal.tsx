@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Plus, Briefcase, CheckCircle2, AlertCircle, Loader2, CloudUpload } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { profileService } from '../../lib/services/profileService';
+import { imageService, snapshotFile } from '../../lib/services/imageService';
 import { mobileUploadService } from '../../lib/services/mobileUploadService';
 import { PostTransmissionCard } from '../features';
 import { AppUser, Post } from '../../types';
@@ -115,22 +116,21 @@ export function ProfileModal({
 
   // ─── Core auto-save with debounce ───────────────────────────────────────────
   // We use refs to track values and avoid dependency-induced re-creation loops
-  const persistToDatabase = useCallback(async (data: typeof formData): Promise<boolean> => {
-    if (!user?.id) return false;
+  const persistToDatabase = useCallback(async (data: typeof formData) => {
+    if (!user?.id) return;
 
     // Skip if nothing actually changed from the last successful save
     const serialised = JSON.stringify(data);
     if (serialised === lastSavedRef.current) {
       console.log("DEBUG: Skipping save, no changes detected.");
-      return true;
+      return;
     }
 
     setSaveStatus('saving');
     try {
-      const result = await profileService.updateProfile(user.id, data);
-      if (result.error || !Array.isArray(result.data) || result.data.length === 0) {
-        throw new Error(result.error?.message || 'لم يُحفظ التغيير في الملف الشخصي');
-      }
+      // Perform the database update
+      const { error } = await profileService.updateProfile(user.id, data);
+      if (error) throw error;
 
       lastSavedRef.current = serialised;
       setSaveStatus('saved');
@@ -148,13 +148,11 @@ export function ProfileModal({
 
       // Return status to idle after 2 seconds
       setTimeout(() => setSaveStatus('idle'), 2000);
-      return true;
     } catch (err: any) {
       console.error('Auto-save failed:', err);
       setSaveStatus('error');
       addToast('فشل الحفظ التلقائي: ' + (err.message || ''), 'error');
       setTimeout(() => setSaveStatus('idle'), 3000);
-      return false;
     }
   }, [user?.id, isMe, setAppUser, onSave, addToast]); // Removed 'profile' from deps to stop the loop
 
@@ -185,18 +183,26 @@ export function ProfileModal({
     setSaveStatus('saving');
     addToast('جاري استلام وتجهيز السيرة الذاتية... ⏳');
 
+    let file: File;
     try {
-      const { uploadPromise } = await mobileUploadService.uploadFile(rawFile, 'cv', user.id, {
-        userContext: {
-          name: (user as any)?.name || (profile as any)?.name,
-          email: (user as any)?.email || (profile as any)?.email,
-        },
+      file = await snapshotFile(rawFile);
+    } catch (readErr: any) {
+      addToast('تعذر قراءة ملف السيرة الذاتية من ذاكرة الجهاز', 'error');
+      setSaveStatus('error');
+      if (targetInput) targetInput.value = '';
+      return;
+    }
+
+    try {
+      const { cvService } = await import('../../lib/services/cvService');
+      const { data: url, error: uploadErr } = await cvService.uploadCV(user.id, file, {
+        name: (user as any)?.name || (profile as any)?.name,
+        email: (user as any)?.email || (profile as any)?.email,
       });
-      const url = await uploadPromise;
-      if (!url) throw new Error('فشل رفع ملف السيرة الذاتية');
+      if (uploadErr || !url) throw uploadErr || new Error('فشل رفع ملف السيرة الذاتية');
       const newData = { ...formData, cvUrl: url, cv_url: url };
       setFormData(newData);
-      if (!await persistToDatabase(newData)) throw new Error('رفع الملف تم، لكن تعذر حفظه في الملف الشخصي');
+      await persistToDatabase(newData);
       addToast('تم رفع السيرة الذاتية بنجاح ✅', 'success');
     } catch (err: any) {
       console.error('CV upload failed:', err);
@@ -218,18 +224,16 @@ export function ProfileModal({
     const targetUserId = user?.id || (profile as any)?.id;
     if (!rawFile || !targetUserId) return;
     setSaveStatus('saving');
-    const previousAvatar = formData.avatar;
     try {
       const { preview, uploadPromise } = await mobileUploadService.uploadFile(rawFile, 'avatar', targetUserId);
       if (preview) setFormData(prev => ({ ...prev, avatar: preview }));
       const url = await uploadPromise;
       const newData = { ...formData, avatar: url, avatar_url: url };
       setFormData(newData);
-      if (!await persistToDatabase(newData)) throw new Error('تعذر حفظ الصورة في الملف الشخصي');
       setSaveStatus('idle');
       addToast('تم تحديث الصورة الشخصية بنجاح ✨', 'success');
+      persistToDatabase(newData);
     } catch (err: any) {
-      setFormData(prev => ({ ...prev, avatar: previousAvatar }));
       addToast(`خطأ: ${err.message}`, 'error');
       setSaveStatus('error');
     }
@@ -250,18 +254,16 @@ export function ProfileModal({
     const targetUserId = user?.id || (profile as any)?.id;
     if (!rawFile || !targetUserId) return;
     setSaveStatus('saving');
-    const previousCover = formData.coverUrl;
     try {
       const { preview, uploadPromise } = await mobileUploadService.uploadFile(rawFile, 'cover', targetUserId);
       if (preview) setFormData(prev => ({ ...prev, coverUrl: preview, cover_url: preview }));
       const url = await uploadPromise;
       const newData = { ...formData, coverUrl: url, cover_url: url };
       setFormData(newData);
-      if (!await persistToDatabase(newData)) throw new Error('تعذر حفظ الغلاف في الملف الشخصي');
       setSaveStatus('idle');
       addToast('تم تحديث الغلاف بنجاح ✨', 'success');
+      persistToDatabase(newData);
     } catch (err: any) {
-      setFormData(prev => ({ ...prev, coverUrl: previousCover }));
       addToast(`خطأ: ${err.message}`, 'error');
       setSaveStatus('error');
     }
@@ -288,8 +290,9 @@ export function ProfileModal({
     const cvHtml = `
       <html dir="rtl"><head><title>CV – ${formData.name}</title>
       <style>
+        @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;900&display=swap');
         * { box-sizing: border-box; margin: 0; padding: 0; }
-        body { font-family: 'Cairo', 'Segoe UI', Tahoma, Arial, sans-serif; color: #1e293b; line-height: 1.7; padding: 50px; max-width: 820px; margin: auto; background: #fff; }
+        body { font-family: 'Cairo', sans-serif; color: #1e293b; line-height: 1.7; padding: 50px; max-width: 820px; margin: auto; background: #fff; }
         .header { text-align: center; margin-bottom: 40px; border-bottom: 3px solid #0a66c2; padding-bottom: 24px; }
         .name { font-size: 34px; font-weight: 900; color: #0a66c2; }
         .meta { font-size: 12px; color: #64748b; margin-top: 6px; }

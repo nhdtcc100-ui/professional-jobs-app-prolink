@@ -40,7 +40,7 @@ interface ApplicantData {
 
 interface JobApplication {
   id: string;
-  status: 'pending' | 'reviewed' | 'accepted' | 'approved' | 'rejected' | 'declined' | 'refused' | 'under_review' | 'reviewing' | 'new';
+  status: 'pending' | 'approved' | 'rejected';
   created_at: string;
   applicant_id?: string;
   employer_id?: string;
@@ -528,7 +528,6 @@ function ApplicationsListViewContent({
       email: data.email || mergedCvData.email || profile?.email || '',
       location: data.location || mergedCvData.location || profile?.location || '',
       title: data.title || mergedCvData.title || profile?.title || profile?.job_title || profile?.headline || '',
-      industry: data.industry || mergedCvData.industry || profile?.industry || '',
       bio: data.bio || mergedCvData.summary || profile?.bio || '',
       experience: experienceSummary,
       education: data.education || (app as any).education || mergedCvData.educationText || profile?.education || '',
@@ -667,10 +666,10 @@ function ApplicationsListViewContent({
     let active = true;
     (async () => {
       try {
-        const results = await Promise.all(
-          Array.from(idsToFetch).map(id => (supabase as any).rpc('prolink_get_profile', { p_user_id: id }))
-        );
-        const data = results.map((result: any) => result.data).filter(Boolean);
+        const { data } = await (supabase as any)
+          .from('profiles')
+          .select('*')
+          .in('id', Array.from(idsToFetch));
         if (!active || !Array.isArray(data) || data.length === 0) return;
         setFetchedProfilesById(prev => {
           const next = { ...prev };
@@ -776,7 +775,7 @@ function ApplicationsListViewContent({
   };
 
   return (
-    <div className="space-y-6 w-full max-w-5xl mx-auto" dir="rtl">
+    <div className="space-y-6" dir="rtl">
       {/* Header & Filter Area */}
       {/* Header & Control Area (White Theme Horizontal Bars) */}
       <div className="bg-white dark:bg-slate-800 p-6 rounded-[2.5rem] border border-slate-100 dark:border-slate-700 shadow-sm space-y-5 transition-colors">
@@ -872,7 +871,7 @@ function ApplicationsListViewContent({
 
 
       {/* Vertical Single-Column List of Applicant Cards */}
-      <div className="flex flex-col space-y-4 w-full max-w-4xl mx-auto">
+      <div className="flex flex-col space-y-4 w-full">
 
         <AnimatePresence mode="popLayout">
           {filteredApps.length === 0 ? (

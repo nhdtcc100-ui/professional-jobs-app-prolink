@@ -23,7 +23,7 @@
 - 🎥 **مكالمات مرئية وصوتية** — عبر WebRTC / PeerJS
 - 🌐 **أخبار مهنية** — عبر قنوات Telegram متخصصة
 - 📊 **لوحة تحكم المشرف** — إدارة المستخدمين والتطبيقات والدعم الفني
-- 📱 **تطبيقات أندرويد وiOS** — عبر Capacitor (WebView أصلي + PWA)
+- 📱 **تطبيق أندرويد** — عبر Capacitor (PWA + Native)
 
 ---
 
@@ -32,10 +32,11 @@
 | الطبقة | التقنية |
 |--------|---------|
 | Frontend | React 19, TypeScript, Vite 6 |
-| Styling | Tailwind CSS 4 + CSS Variables |
+| Styling | Vanilla CSS + CSS Variables |
 | Backend/DB | Supabase (PostgreSQL + Auth + Realtime + Storage) |
-| Mobile | Capacitor 8 (Android + iOS) |
-| Auth | Supabase Auth |
+| AI | Google Gemini AI |
+| Mobile | Capacitor (Android) |
+| Auth | Supabase Auth + Firebase Auth |
 | Realtime | Supabase WebSockets + HTTP Polling Heartbeat |
 | CI/CD | GitHub Actions + Netlify Auto Deploy |
 
@@ -71,17 +72,15 @@ cp .env.example .env
 ```env
 VITE_SUPABASE_URL=https://your-project-id.supabase.co
 VITE_SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+VITE_GEMINI_API_KEY=your_gemini_api_key_here
 ```
 
 #### 3. تشغيل قاعدة البيانات
-
-راجع خطة التنفيذ والنشر في `implementation_plan.md`. على قاعدة موجودة، خذ نسخة احتياطية ثم شغّل:
-
+افتح **Supabase → SQL Editor** وشغّل ملف:
 ```
-supabase/SECURITY_HARDENING_MIGRATION.sql
+FIX_ALL_ISSUES.sql
 ```
-
-على تثبيت جديد، شغّل ملفات `supabase` بالترتيب الموضح في الخطة، ويجب أن يكون `SECURITY_HARDENING_MIGRATION.sql` آخر ملف. لا تشغّل ملفات `FIX_*` أو `tests/database_optimization.sql` بعد التشديد لأنها قد تعيد سياسات مفتوحة.
+هذا الملف ينشئ ويُهيئ كل الجداول (groups, group_posts, group_members, job_applications, notifications, support_messages...) مع سياسات الأمان الكاملة.
 
 #### 4. تشغيل التطبيق محلياً
 ```bash
@@ -132,9 +131,6 @@ Actions    Auto-Build
 | `npm run dev` | تشغيل المشروع محلياً (منفذ 3000) |
 | `npm run build` | بناء نسخة الإنتاج في مجلد `dist/` |
 | `npm run lint` | فحص أخطاء TypeScript |
-| `npm run test:e2e` | اختبارات Playwright على Chrome وFirefox وiPhone وiPad |
-| `npm run build:android` | بناء الويب ومزامنة مشروع Android |
-| `npm run build:ios` | بناء الويب ومزامنة مشروع iOS على macOS |
 | `npm run ship` | رفع كل التعديلات إلى GitHub مباشرةً |
 | `npm run preview` | معاينة نسخة الإنتاج محلياً |
 
@@ -152,6 +148,7 @@ Actions    Auto-Build
    ```
    VITE_SUPABASE_URL
    VITE_SUPABASE_ANON_KEY
+   VITE_GEMINI_API_KEY
    ```
 5. اضغط **Deploy site** ✅
 
@@ -187,10 +184,7 @@ keokai/
 │   └── types/              ← TypeScript types
 ├── public/                 ← أيقونات + PWA manifest
 ├── android/                ← ملفات تطبيق Android (Capacitor)
-├── ios/                    ← ملفات تطبيق iOS (Capacitor)
-├── supabase/
-│   └── SECURITY_HARDENING_MIGRATION.sql ← السياسات والخصوصية النهائية
-├── implementation_plan.md  ← خطة إطلاق Android وiOS
+├── FIX_ALL_ISSUES.sql      ← إعداد قاعدة البيانات كاملاً
 ├── netlify.toml            ← إعدادات Netlify
 ├── deploy.bat              ← نشر بضغطة واحدة (Windows)
 ├── .env.example            ← نموذج المتغيرات البيئية
@@ -239,12 +233,10 @@ keokai/
 
 > **🌐 مفتاح Supabase الأنون** — يجب أن يبدأ بـ `eyJhbGci...` (JWT) وليس `sb_publishable_...` لكي تعمل WebSockets.
 
-> **📱 بناء Android:** شغّل `npm run build:android` ثم افتح Android Studio.
-
-> **📱 بناء iOS:** على macOS شغّل `npm run build:ios` ثم `npm run cap:open:ios`.
+> **📱 للرفع على أندرويد:** شغّل `npm run build:android` ثم افتح Android Studio.
 
 ---
 
 ## 📞 الدعم
 
-راجع `implementation_plan.md` لخطوات الترحيل والبناء والنشر والاستعادة، وراجع `supabase/SECURITY_HARDENING_MIGRATION.sql` قبل تنفيذ أي SQL على الإنتاج.
+لأي مشكلة تقنية، ارجع إلى ملف `FIX_ALL_ISSUES.sql` وشغّله في Supabase SQL Editor.

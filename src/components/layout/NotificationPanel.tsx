@@ -194,10 +194,10 @@ function getNotificationDisplay(n: AppNotification, sender: AppUser | null) {
       cleanNotificationSenderName(data.applicant_name) ||
       storedName;
   } else if (isEmployerToSeeker) {
-    // في إشعارات حالة الطلب، نعطي الأولية للاسم الحالي لصاحب العمل ثم بيانات الإشعار القديمة
+    // في إشعارات حالة الطلب، المرسل هو صاحب العمل أو جهة التوظيف
     rawSender =
-      resolvedProfileLabel ||
       cleanNotificationSenderName(data.employer_name) ||
+      resolvedProfileLabel ||
       cleanNotificationSenderName(data.company) ||
       cleanNotificationSenderName(data.company_name) ||
       storedName;
@@ -216,11 +216,6 @@ function getNotificationDisplay(n: AppNotification, sender: AppUser | null) {
 
   const senderAvatar = sender?.avatar || (sender as any)?.avatar_url || n.fromAvatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(senderName)}&background=0284c7&color=fff`;
   const senderTitle = sender?.title || sender?.displayTitle || (sender as any)?.job_title || '';
-  const storedJobTitle = [n.title, n.message]
-    .map(text => text?.match(/(?:لوظيفة|الوظيفة)\s+"([^"]+)"/)?.[1]?.trim())
-    .find(Boolean);
-  const jobTitle = String(data.job_title || storedJobTitle || '').trim();
-  const companyName = cleanNotificationSenderName(data.company || data.company_name);
 
   let headline = n.title || '';
   let bodyText = n.message || '';
@@ -244,40 +239,36 @@ function getNotificationDisplay(n: AppNotification, sender: AppUser | null) {
       break;
 
     case 'job_application':
-      headline = `طلب توظيف جديد من ${senderName} 💼`;
-      bodyText = jobTitle
-        ? `قدّم ${senderName} على وظيفة "${jobTitle}". اضغط لمراجعة بياناته وسيرته الذاتية.`
+      headline = n.title || 'تقديم جديد على وظيفة معلنة 💼';
+      bodyText = n.message && n.message !== 'خبر' && n.message !== 'إشعار جديد'
+        ? n.message
         : `قدّم ${senderName} سيرة ذاتية وطلباً جديداً على الوظيفة المعلنة.`;
       break;
 
     case 'application_approved': {
-      const employerLabel = companyName && companyName !== senderName && !senderName.includes(companyName)
-        ? `${senderName} (${companyName})`
-        : senderName;
-      headline = `وافق ${employerLabel} على طلبك ${jobTitle ? `لوظيفة "${jobTitle}"` : ''} 🎉`;
-      bodyText = `وافق ${employerLabel} على طلب تقديمك ${jobTitle ? `لوظيفة "${jobTitle}"` : 'للوظيفة'}. تفقد تفاصيل القبول وتواصل معه الآن.`;
+      const job = (n as any).data?.job_title;
+      const comp = (n as any).data?.company || (n as any).data?.company_name;
+      headline = n.title || `وافق ${senderName}${comp && comp !== senderName ? ` (${comp})` : ''} على طلبك ${job ? `لوظيفة "${job}"` : ''} 🎉`;
+      bodyText = n.message || `وافق ${senderName} على طلب تقديمك ${job ? `لوظيفة "${job}"` : 'للوظيفة'}. تفقد تفاصيل القبول وتواصل معه الآن.`;
       break;
     }
 
     case 'application_rejected': {
-      const employerLabel = companyName && companyName !== senderName && !senderName.includes(companyName)
-        ? `${senderName} (${companyName})`
-        : senderName;
-      headline = `اعتذر ${employerLabel} عن طلب التقديم ${jobTitle ? `لوظيفة "${jobTitle}"` : ''} ℹ️`;
-      bodyText = `اعتذر ${employerLabel} عن قبول طلب تقديمك ${jobTitle ? `لوظيفة "${jobTitle}"` : ''} في الوقت الحالي.`;
+      const job = (n as any).data?.job_title;
+      const comp = (n as any).data?.company || (n as any).data?.company_name;
+      headline = n.title || `اعتذر ${senderName}${comp && comp !== senderName ? ` (${comp})` : ''} عن طلب التقديم ${job ? `لوظيفة "${job}"` : ''} ℹ️`;
+      bodyText = n.message || `اعتذر ${senderName} عن قبول طلب تقديمك ${job ? `لوظيفة "${job}"` : ''} في الوقت الحالي.`;
       break;
     }
 
     case 'application_updated':
-      headline = `تحديث في طلب تقديم من ${senderName} 📝`;
-      bodyText = jobTitle
-        ? `قام المتقدم ${senderName} بتحديث بيانات طلبه لوظيفة "${jobTitle}".`
-        : `قام المتقدم ${senderName} بتحديث وتعديل بيانات طلبه للوظيفة.`;
+      headline = n.title || 'تحديث وتعديل في طلب تقديم 📝';
+      bodyText = n.message || `قام المتقدم ${senderName} بتحديث وتعديل بيانات طلبه للوظيفة.`;
       break;
 
     case 'application_pending':
-      headline = `طلبك ${jobTitle ? `لوظيفة "${jobTitle}" ` : ''}قيد المراجعة لدى ${senderName} 🔄`;
-      bodyText = `قام ${senderName} بإعادة طلبك${jobTitle ? ` لوظيفة "${jobTitle}"` : ''} إلى قيد المراجعة والتدقيق.`;
+      headline = n.title || `طلبك قيد المراجعة لدى ${senderName} 🔄`;
+      bodyText = n.message || `قام ${senderName} بإعادة طلبك إلى قيد المراجعة والتدقيق.`;
       break;
 
     case 'like':
@@ -654,7 +645,7 @@ export const NotificationPanel: React.FC<NotificationPanelProps> = ({
       try {
         const { data } = await (supabase as any)
           .from('profiles')
-          .select('id, name, avatar_url, company_name, title, bio, role')
+          .select('id, name, full_name, avatar_url, company_name, title, bio, role')
           .in('id', missingIds);
         if (!active || !Array.isArray(data) || data.length === 0) return;
         setResolvedSenders(prev => {
@@ -721,9 +712,7 @@ export const NotificationPanel: React.FC<NotificationPanelProps> = ({
       const isRead = n.read || readNotifIds.has(n.id);
       if (filter === 'unread') return !isRead;
       if (filter === 'connections') return n.type === 'follow_request' || n.type === 'sync_approval';
-      if (filter === 'jobs_social') {
-        return ['job_application', 'application_approved', 'application_rejected', 'application_updated', 'application_pending', 'like', 'comment', 'message'].includes(n.type);
-      }
+      if (filter === 'jobs_social') return n.type === 'job_application' || n.type === 'like' || n.type === 'comment' || n.type === 'message';
       return true;
     });
   }, [notifications, readNotifIds, filter]);
@@ -855,7 +844,7 @@ export const NotificationPanel: React.FC<NotificationPanelProps> = ({
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={{ opacity: 0, y: -12, scale: 0.95 }}
         transition={{ type: 'spring', stiffness: 420, damping: 30 }}
-        className="fixed inset-x-0 mx-auto z-[10000] pointer-events-auto shadow-2xl"
+        className="fixed left-3 right-3 sm:left-auto sm:right-6 md:right-10 z-[10000] pointer-events-auto shadow-2xl"
         style={{
           top: 'calc(env(safe-area-inset-top, 0px) + var(--topbar-h, 64px) + clamp(0.25rem, 1vh, 0.625rem))',
           width: 'min(calc(100vw - 1.5rem), clamp(18rem, 90vw, 28rem))',

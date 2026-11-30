@@ -255,19 +255,6 @@ export const cvService = {
     }
 
     try {
-      if (!file || file.size === 0) {
-        return { data: null, error: new Error('ملف السيرة الذاتية فارغ أو تعذرت قراءته.') };
-      }
-      if (file.size > MAX_CV_SIZE_BYTES) {
-        return {
-          data: null,
-          error: new Error(
-            `حجم الملف كبير جداً (${(file.size / 1024 / 1024).toFixed(1)} ميغابايت). ` +
-            `الحد الأقصى المسموح به هو ${MAX_CV_SIZE_BYTES / 1024 / 1024} ميغابايت.`
-          ),
-        };
-      }
-
       // ── Step 1 (FIX-3, FIX-5): Snapshot into RAM immediately ────────────────
       const snapped = await snapshotToMemory(file);
 
@@ -285,13 +272,6 @@ export const cvService = {
       // ── Step 3 (FIX-7): Resolve extension and MIME from magic bytes ──────────
       let arrayBuf: ArrayBuffer | undefined;
       try { arrayBuf = await snapped.arrayBuffer(); } catch { /* use name/type fallback */ }
-
-      const rawExt = (snapped.name || '').split('.').pop()?.toLowerCase() || '';
-      const knownMime = Object.values(EXT_TO_MIME).includes((snapped.type || '').toLowerCase());
-      const knownSignature = arrayBuf ? detectMimeFromBuffer(arrayBuf) !== null : false;
-      if (!ALLOWED_EXTENSIONS.includes(rawExt as any) && !knownMime && !knownSignature) {
-        return { data: null, error: new Error('صيغة السيرة الذاتية غير مدعومة. اختر ملف PDF أو DOC أو DOCX.') };
-      }
 
       const { ext, mime } = resolveExtAndMime(snapped, arrayBuf);
       const uuid     = generateUUID();

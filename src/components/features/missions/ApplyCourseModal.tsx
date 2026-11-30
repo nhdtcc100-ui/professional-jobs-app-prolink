@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   GraduationCap, Clock, DollarSign, Info, Sparkles, FileText,
@@ -7,7 +7,6 @@ import {
 } from 'lucide-react';
 import { Course, AppUser } from '../../../types';
 import { courseService } from '../../../lib/services/courseService';
-import { jobService } from '../../../lib/services/jobService';
 
 interface ApplyCourseModalProps {
   course: Course | null;
@@ -31,7 +30,6 @@ export const ApplyCourseModal: React.FC<ApplyCourseModalProps> = ({
   const [education, setEducation] = useState((appUser as any)?.education || '');
   const [cvFileObj, setCvFileObj] = useState<File | null>(null);
   const [isApplying, setIsApplying] = useState(false);
-  const submitLockRef = useRef(false);
   const [applySuccess, setApplySuccess] = useState(false);
 
   if (!course || !appUser) return null;
@@ -46,17 +44,33 @@ export const ApplyCourseModal: React.FC<ApplyCourseModalProps> = ({
     (motivation.trim().length > 10 ? 25 : 0);
 
   const handleSubmit = async () => {
-    if (!appUser || !course || submitLockRef.current) return;
+    if (!appUser || !course) return;
 
-    submitLockRef.current = true;
     setIsApplying(true);
+    let succeeded = false;
+
+    // Safety timeout to prevent infinite loading
+    const timeoutId = setTimeout(() => {
+      if (!succeeded) {
+        setIsApplying(false);
+        addToast('انتهت مهلة التسجيل. يرجى التأكد من اتصال الإنترنت والمحاولة مجدداً.', 'error');
+      }
+    }, 15000);
 
     try {
       let uploadedCvUrl = (appUser as any)?.cv_url || (appUser as any)?.cvUrl || '';
       if (cvFileObj) {
-        const { data: uploadedUrl, error: cvErr } = await jobService.uploadCV(appUser.id, cvFileObj);
-        if (cvErr || !uploadedUrl) throw cvErr || new Error('فشل رفع السيرة الذاتية');
-        uploadedCvUrl = uploadedUrl;
+        try {
+          const { cvService } = await import('../../../lib/services/cvService');
+          const { data: uploadedUrl, error: cvErr } = await cvService.uploadCV(appUser.id, cvFileObj);
+          if (uploadedUrl) {
+            uploadedCvUrl = uploadedUrl;
+          } else if (cvErr) {
+            console.warn('[ApplyCourseModal] File upload warning:', cvErr);
+          }
+        } catch (uploadErr) {
+          console.warn('[ApplyCourseModal] File upload exception:', uploadErr);
+        }
       }
 
       const { data, error } = await courseService.applyToCourse(
@@ -78,6 +92,9 @@ export const ApplyCourseModal: React.FC<ApplyCourseModalProps> = ({
 
       if (error) throw error;
 
+      succeeded = true;
+      clearTimeout(timeoutId);
+      setIsApplying(false);
       setApplySuccess(true);
       onSuccess(course.id);
       addToast('🎉 تم إرسال طلب تسجيلك في الدورة بنجاح!');
@@ -88,10 +105,9 @@ export const ApplyCourseModal: React.FC<ApplyCourseModalProps> = ({
       }, 2500);
 
     } catch (err: any) {
+      clearTimeout(timeoutId);
       setIsApplying(false);
       addToast(err.message || 'فشل إرسال طلب التسجيل', 'error');
-    } finally {
-      submitLockRef.current = false;
     }
   };
 

@@ -2,13 +2,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Plus, Send, Image as ImageIcon, Camera, Users, MoreHorizontal, Loader2, ArrowRight, Smile, X, Video, User, Bell, Trash2, Shield, Edit2, ShieldAlert, UserMinus, UserPlus } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { supabase } from '../../../lib/supabase';
-import { mobileUploadService, isVideoFile } from '../../../lib/services/mobileUploadService';
+import { imageService } from '../../../lib/services/imageService';
 import { groupService } from '../../../lib/services/groupService';
-
-const revokePreviewUrl = (preview: string | null) => {
-  if (!preview) return;
-  URL.revokeObjectURL(preview.startsWith('video:') ? preview.slice(6) : preview);
-};
 
 interface GroupDetailViewProps {
   group: any;
@@ -52,8 +47,6 @@ export const GroupDetailView: React.FC<GroupDetailViewProps> = ({
   
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const mediaInputRef = useRef<HTMLInputElement>(null);
-  const previewUrlRef = useRef<string | null>(null);
-  const sendingRef = useRef(false);
   const emojis = ['👍','❤️','🔥','😂','💯','🚀','💼','🤝','✅','✨','🎯','💡','👏','🙌','🤔','😎','🙏','🎉','💻','📊','📈','🏆'];
 
   useEffect(() => {
@@ -97,8 +90,6 @@ export const GroupDetailView: React.FC<GroupDetailViewProps> = ({
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
-
-  useEffect(() => () => revokePreviewUrl(previewUrlRef.current), []);
 
   // Defensive logging for state changes
   useEffect(() => {
@@ -310,9 +301,7 @@ export const GroupDetailView: React.FC<GroupDetailViewProps> = ({
     addToast('جاري رفع صورة المجموعة... ⏳');
     
     try {
-      if (!appUser?.id) throw new Error('يجب تسجيل الدخول لتحديث صورة المجموعة');
-      const { uploadPromise } = await mobileUploadService.uploadFile(file, 'group-avatar', appUser.id);
-      const url = await uploadPromise;
+      const url = await imageService.processAndUpload(file, group.id, 'profiles');
       const { error } = await groupService.updateGroup(group.id, { avatar_url: url });
       
       if (error) throw error;
@@ -330,19 +319,19 @@ export const GroupDetailView: React.FC<GroupDetailViewProps> = ({
 
   const handleAttachment = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file || sendingRef.current) return;
-
-    revokePreviewUrl(previewUrlRef.current);
-    const previewUrl = URL.createObjectURL(file);
-    previewUrlRef.current = isVideoFile(file) ? `video:${previewUrl}` : previewUrl;
-    setPendingPreview(previewUrlRef.current);
-    setPendingFile(file);
-    e.target.value = '';
+    if (file) {
+      setPendingFile(file);
+      if (file.type.startsWith('video/')) {
+        setPendingPreview('video:' + file.name);
+      } else {
+        const reader = new FileReader();
+        reader.onloadend = () => setPendingPreview(reader.result as string);
+        reader.readAsDataURL(file);
+      }
+    }
   };
 
   const cancelPendingFile = () => {
-    revokePreviewUrl(previewUrlRef.current);
-    previewUrlRef.current = null;
     setPendingFile(null);
     setPendingPreview(null);
   };
@@ -354,33 +343,27 @@ export const GroupDetailView: React.FC<GroupDetailViewProps> = ({
       return;
     }
     if (!newMessage.trim() && !pendingFile) return;
-    if (sendingRef.current) return;
+    if (isSending) return;
 
-    sendingRef.current = true;
     setIsSending(true);
     const text = newMessage;
     const file = pendingFile;
-    const previewToRestore = pendingPreview;
     
     // Clear UI immediately for fast feel
     setNewMessage('');
-    setPendingFile(null);
-    setPendingPreview(null);
+    cancelPendingFile();
     setShowEmojis(false);
 
-    let restorePending = false;
     try {
       let attachmentUrl = '';
 
       if (file) {
-        const isVideo = isVideoFile(file);
-        const { uploadPromise } = await mobileUploadService.uploadFile(
-          file,
-          isVideo ? 'group-video' : 'group-image',
-          appUser.id
-        );
-        attachmentUrl = await uploadPromise;
-        if (!attachmentUrl) throw new Error('فشل رفع المرفق، لم يتم إرسال الرسالة');
+        const isVideo = file.type.startsWith('video/');
+        if (isVideo) {
+          attachmentUrl = await imageService.uploadVideo(file, appUser.id) || '';
+        } else {
+          attachmentUrl = await imageService.processAndUpload(file, appUser.id, 'images');
+        }
       }
 
       const tempId = 'temp-' + Date.now();
@@ -419,18 +402,8 @@ export const GroupDetailView: React.FC<GroupDetailViewProps> = ({
         addToast('فشل إرسال الرسالة، تأكد من اتصالك بالقاعدة', 'error');
       }
       setNewMessage(text);
-      if (file) {
-        setPendingFile(file);
-        setPendingPreview(previewToRestore);
-        restorePending = true;
-      }
     } finally {
-      sendingRef.current = false;
       setIsSending(false);
-      if (!restorePending) {
-        revokePreviewUrl(previewToRestore);
-        if (previewUrlRef.current === previewToRestore) previewUrlRef.current = null;
-      }
     }
   };
 
@@ -484,7 +457,7 @@ export const GroupDetailView: React.FC<GroupDetailViewProps> = ({
 
   const renderMessageContent = (msg: any) => {
     if (msg.image_url) {
-      const isVideo = /\.(mp4|webm|ogg|mov)(?:[?#]|$)/i.test(msg.image_url) || msg.image_url.includes('video-');
+      const isVideo = msg.image_url.toLowerCase().match(/\.(mp4|webm|ogg|mov)$/) || msg.image_url.includes('video-');
       if (isVideo) {
         return (
           <div className="space-y-2">
@@ -787,7 +760,7 @@ export const GroupDetailView: React.FC<GroupDetailViewProps> = ({
 
             <div className="flex items-center gap-2 bg-slate-100 rounded-2xl p-1.5 focus-within:bg-white focus-within:border-blue-300 border border-transparent transition-all">
               <input type="file" ref={mediaInputRef} className="hidden" accept="image/*,video/*" onChange={handleAttachment} />
-              <button onClick={() => mediaInputRef.current?.click()} disabled={isSending} className={`p-2 rounded-xl transition-all shrink-0 disabled:opacity-40 ${pendingFile ? 'text-blue-600 bg-blue-50' : 'text-slate-400 hover:text-blue-600'}`}>
+              <button onClick={() => mediaInputRef.current?.click()} className={`p-2 rounded-xl transition-all shrink-0 ${pendingFile ? 'text-blue-600 bg-blue-50' : 'text-slate-400 hover:text-blue-600'}`}>
                 <ImageIcon size={18} />
               </button>
               <button onClick={() => setShowEmojis(!showEmojis)} className={`p-2 rounded-xl transition-all shrink-0 ${showEmojis ? 'text-blue-600 bg-blue-50' : 'text-slate-400'}`}>

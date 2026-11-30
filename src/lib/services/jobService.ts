@@ -1,15 +1,16 @@
 import { supabase } from '../supabase';
 import { sanitizeInput } from '../security/inputValidator';
+import { validateFile, imageService } from './imageService';
 import { verifyFileMimeType } from '../security/mimeValidator';
-import { mobileUploadService } from './mobileUploadService';
 import { logger } from '../logger';
 import { withMutex, concurrencyMutex } from './concurrencyMutex';
 import { idempotencyEngine, withIdempotency } from './idempotencyEngine';
 import { withCollisionRetry } from './collisionHandler';
+import { generateUUID } from '../security/distributedId';
 import { getJobCategory, encodeCategoryInDescription } from '../utils/jobCategoryUtils';
+import { cvService } from './cvService';
 import { withTimeout } from '../utils/withTimeout';
 import { withSessionRecovery, resetStuckLocksAndQueues } from './sessionRecovery';
-import { profileService } from './profileService';
 
 // ✅ Whitelist of allowed job types to prevent injection (matched with JobPostForm)
 const ALLOWED_JOB_TYPES = ['دوام كامل', 'دوام جزئي', 'عن بُعد', 'عقد مؤقت', 'عقد', 'تدريب', 'مؤقت', 'استشاري'];
@@ -81,16 +82,13 @@ export const jobService = {
               // Non-blocking quick role check (RLS also strictly protects this on the server)
               if (data.employer_id) {
                 try {
-                  const [r, adminResult]: any = await Promise.all([
-                    withTimeout(
-                      supabase.from('profiles').select('id, role').eq('id', data.employer_id).maybeSingle(),
-                      1500,
-                      'postJob.roleCheck'
-                    ),
-                    supabase.rpc('prolink_is_admin'),
-                  ]);
+                  const r: any = await withTimeout(
+                    supabase.from('profiles').select('id, role, is_admin').eq('id', data.employer_id).maybeSingle(),
+                    1500,
+                    'postJob.roleCheck'
+                  );
                   const profile = r?.data ?? null;
-                  if (profile && !adminResult.data && (profile.role === 'seeker' || profile.role === 'باحث')) {
+                  if (profile && !profile.is_admin && (profile.role === 'seeker' || profile.role === 'باحث')) {
                     return { data: null, error: { message: 'نشر الوظائف مخصص لأصحاب العمل والمؤسسات فقط 🚫' } };
                   }
                 } catch (e) {
@@ -524,125 +522,151 @@ export const jobService = {
     }
   ) {
     return withSessionRecovery(async () => {
-      const coverLetterText = sanitizeInput(data.coverLetter ?? '', 3000);
-      const experienceText = sanitizeInput(data.experience ?? '', 3000);
-      const educationText = sanitizeInput(data.education ?? '', 2000);
+      const coverLetterText = sanitizeInput(data.coverLetter || '', 3000);
+      const experienceText = sanitizeInput(data.experience || '', 3000);
+      const educationText = sanitizeInput(data.education || '', 2000);
       const skillsList = Array.isArray(data.skills) ? data.skills.slice(0, 50) : [];
+      const cvUrlText = data.cvUrl || '';
       const applicantData = data.applicantData || {};
-      const applicantCvData = applicantData.cv_data || applicantData.atsCV || {};
 
-      const updatePayload: Record<string, any> = {};
-      if (data.coverLetter !== undefined) updatePayload.cover_letter = coverLetterText;
-      if (data.cvUrl !== undefined) updatePayload.cv_url = data.cvUrl;
-      if (data.experience !== undefined) updatePayload.experience = experienceText;
-      if (data.education !== undefined) updatePayload.education = educationText;
-      if (data.skills !== undefined) updatePayload.skills = skillsList;
-      if (data.applicantData !== undefined) updatePayload.applicant_data = applicantData;
+      const applyFilter = (q: any) =>
+        applicantId ? q.eq('applicant_id', applicantId) : q;
 
-      let res: any;
-      for (let attempt = 0; attempt < 6; attempt++) {
+      // 1. Full payload update (extended columns + applicant_data JSON)
+      const fullPayload: any = {
+        cover_letter: coverLetterText,
+        cv_url: cvUrlText,
+        experience: experienceText,
+        education: educationText,
+        skills: skillsList,
+        applicant_data: applicantData,
+      };
+
+      let res: any = await withTimeout(
+        applyFilter((supabase.from('job_applications') as any).update(fullPayload).eq('id', applicationId)).select(),
+        10000,
+        'updateApp.full'
+      );
+
+      // 2. Fallback 1: Preserve applicant_data + core columns (handles DBs missing top-level experience/education/skills)
+      if (res.error) {
+        console.warn('[jobService.updateApplication] Full update failed, retrying core + applicant_data:', res.error);
+        res = await withTimeout(
+          applyFilter(
+            (supabase.from('job_applications') as any)
+              .update({
+                cover_letter: coverLetterText,
+                cv_url: cvUrlText,
+                applicant_data: applicantData,
+              })
+              .eq('id', applicationId)
+          ).select(),
+          10000,
+          'updateApp.corePlusData'
+        );
+      }
+
+      // 3. Fallback 2: Direct by id (in case RLS allows via id/session or applicant_id differs)
+      if (!res.error && (!res.data || res.data.length === 0) && applicantId) {
+        console.warn('[jobService.updateApplication] 0 rows with applicant_id filter, retrying by id...');
+        let directRes: any = await withTimeout(
+          (supabase.from('job_applications') as any).update(fullPayload).eq('id', applicationId).select(),
+          10000,
+          'updateApp.directFull'
+        );
+        if (directRes.error) {
+          directRes = await withTimeout(
+            (supabase.from('job_applications') as any)
+              .update({ cover_letter: coverLetterText, cv_url: cvUrlText, applicant_data: applicantData })
+              .eq('id', applicationId)
+              .select(),
+            10000,
+            'updateApp.directCore'
+          );
+        }
+        if (!directRes.error && directRes.data && directRes.data.length > 0) {
+          res = directRes;
+        }
+      }
+
+      // 4. Last resort fallback (no applicant_data column)
+      if (res.error) {
+        console.warn('[jobService.updateApplication] Core + applicant_data failed, retrying minimal columns:', res.error);
         res = await withTimeout(
           (supabase.from('job_applications') as any)
-            .update(updatePayload)
+            .update({ cover_letter: coverLetterText, cv_url: cvUrlText })
             .eq('id', applicationId)
-            .eq('applicant_id', applicantId)
             .select(),
           10000,
-          `updateApp.${attempt + 1}`
+          'updateApp.minimal'
         );
-
-        if (!res.error) break;
-        const missingColumn = String(res.error?.message || '').match(/Could not find the '([^']+)' column/i)?.[1];
-        if (res.error?.code !== 'PGRST204' || !missingColumn || updatePayload[missingColumn] === undefined) break;
-        delete updatePayload[missingColumn];
       }
 
-      if (res.error) return { ...res, profileSynced: false, snapshotSaved: false };
-      if (!res.data || res.data.length === 0) {
-        return {
-          data: [],
-          error: { message: 'تعذر حفظ التعديلات على الخادم: تأكد من تسجيل الدخول وصلاحيات الطلب' },
-          profileSynced: false,
-          snapshotSaved: false,
-        };
-      }
-
-      const profileUpdate: Record<string, any> = {};
-      if (data.cvUrl !== undefined) profileUpdate.cvUrl = data.cvUrl;
-
-      const cvDataUpdate: Record<string, any> = { ...applicantCvData };
-      let hasCvDataUpdate = false;
-      const syncCvField = (key: string, value: unknown) => {
-        if (value !== undefined) {
-          cvDataUpdate[key] = value;
-          hasCvDataUpdate = true;
+      // ── Update profiles table with changed personal fields ──────────────
+      if (applicantId) {
+        try {
+          const profileUpdate: Record<string, any> = {};
+          if (applicantData.name !== undefined)     profileUpdate.name     = applicantData.name;
+          if (applicantData.phone !== undefined)    profileUpdate.phone    = applicantData.phone;
+          if (applicantData.title !== undefined)    profileUpdate.title    = applicantData.title;
+          if (applicantData.location !== undefined) profileUpdate.location = applicantData.location;
+          if (applicantData.bio !== undefined)      profileUpdate.bio      = applicantData.bio;
+          if (applicantData.industry !== undefined) profileUpdate.industry = applicantData.industry;
+          if (data.experience !== undefined)        profileUpdate.experience = experienceText;
+          if (data.education !== undefined)         profileUpdate.education  = educationText;
+          if (data.skills !== undefined)            profileUpdate.skills     = skillsList;
+          if (applicantData.prevWorks !== undefined)  profileUpdate.prev_works        = applicantData.prevWorks;
+          if (applicantData.workExperiences !== undefined) profileUpdate.work_experiences = applicantData.workExperiences;
+          if (Object.keys(profileUpdate).length > 0) {
+            await (supabase.from('profiles') as any)
+              .update(profileUpdate)
+              .eq('id', applicantId);
+          }
+        } catch (_profileErr) {
+          // non-fatal – job_applications already updated
+          console.warn('[jobService.updateApplication] profiles update skipped:', _profileErr);
         }
-      };
-      syncCvField('fullName', applicantData.name);
-      syncCvField('title', applicantData.title);
-      syncCvField('industry', applicantData.industry);
-      syncCvField('email', applicantData.email);
-      syncCvField('phone', applicantData.phone);
-      syncCvField('location', applicantData.location);
-      syncCvField('summary', applicantData.bio);
-      if (data.experience !== undefined) syncCvField('experienceText', experienceText);
-      if (data.education !== undefined) syncCvField('educationText', educationText);
-      if (data.skills !== undefined) syncCvField('skills', skillsList);
-      syncCvField('prevWorks', applicantData.prevWorks);
-      syncCvField('workExperiences', applicantData.workExperiences);
-      if (hasCvDataUpdate) profileUpdate.cv_data = cvDataUpdate;
-      if (applicantData.name !== undefined) profileUpdate.name = applicantData.name;
-      if (applicantData.phone !== undefined) profileUpdate.phone = applicantData.phone;
-      if (applicantData.title !== undefined) profileUpdate.title = applicantData.title;
-      if (applicantData.industry !== undefined) profileUpdate.sector = applicantData.industry;
-      if (applicantData.location !== undefined) profileUpdate.location = applicantData.location;
-      if (applicantData.bio !== undefined) profileUpdate.bio = applicantData.bio;
-      if (data.experience !== undefined) profileUpdate.experience = experienceText;
-      if (data.education !== undefined) profileUpdate.education = educationText;
-      if (data.skills !== undefined) profileUpdate.skills = skillsList;
-      if (applicantData.prevWorks !== undefined) profileUpdate.prevWorks = applicantData.prevWorks;
-      if (applicantData.workExperiences !== undefined) profileUpdate.workExperiences = applicantData.workExperiences;
-
-      const profileRes = await profileService.updateProfile(applicantId, profileUpdate);
-      if (profileRes?.error) {
-        return {
-          ...res,
-          error: {
-            message: 'تم حفظ بيانات الطلب، لكن تعذر مزامنة الملف الشخصي. أعد المحاولة لإكمال المزامنة.',
-          },
-          profileSynced: false,
-          snapshotSaved: updatePayload.applicant_data !== undefined,
-        };
       }
 
-      return {
-        ...res,
-        profileSynced: true,
-        snapshotSaved: updatePayload.applicant_data !== undefined,
-      };
+      return res;
     });
   },
 
   async uploadJobImage(userId: string, file: File) {
+    const val = validateFile(file, 'image');
+    if (!val.valid) return { data: null, error: new Error(val.error) };
+
     const magic = await verifyFileMimeType(file, file.type);
     if (!magic.valid) return { data: null, error: new Error(magic.error) };
 
     try {
-      const { uploadPromise } = await mobileUploadService.uploadFile(file, 'job-image', userId);
-      return { data: await uploadPromise, error: null };
+      const presigned = await imageService.createPresignedUploadUrl(userId, file.type, 'job-images');
+      if (presigned) {
+        return { data: presigned.publicUrl, error: null };
+      }
+
+      const fileExt = file.name.split('.').pop() || 'jpg';
+      const fileName = `job-${userId}-${generateUUID()}.${fileExt}`;
+
+      const { error: uploadError } = await supabase.storage
+        .from('job-images')
+        .upload(fileName, file, { cacheControl: '3600', upsert: false });
+
+      if (uploadError) {
+        logger.error("[jobService] Upload job image error:", uploadError);
+        return { data: null, error: uploadError };
+      }
+
+      const { data: publicData } = supabase.storage.from('job-images').getPublicUrl(fileName);
+      return { data: publicData.publicUrl, error: null };
     } catch (err: any) {
-      logger.error('[jobService] Upload job image error:', err);
+      logger.error("[jobService] Unexpected error during image upload:", err);
       return { data: null, error: err };
     }
   },
   
   async uploadCV(userId: string, file: File) {
-    try {
-      const { uploadPromise } = await mobileUploadService.uploadFile(file, 'cv', userId);
-      return { data: await uploadPromise, error: null };
-    } catch (error: any) {
-      return { data: null, error };
-    }
+    return cvService.uploadCV(userId, file);
   },
 
 

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import {
@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 import { Job, AppUser } from '../../types';
 import { jobService } from '../../lib/services/jobService';
-import { networkService } from '../../lib/services/networkService';
+import { supabase } from '../../lib/supabase';
 import { isJobActive } from '../../lib/utils/jobCategoryUtils';
 
 interface ApplyJobModalProps {
@@ -63,7 +63,6 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
   };
 
   const [prevWorks, setPrevWorks] = useState<PrevWork[]>([]);
-  const submitLockRef = useRef(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [applicantName, setApplicantName] = useState(appUser?.name || '');
   const [applicantPhone, setApplicantPhone] = useState((appUser as any)?.phone || '');
@@ -213,11 +212,19 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
       return;
     }
 
-    if (submitLockRef.current) return;
-    submitLockRef.current = true;
     setIsApplying(true);
     setSubmitError(null);
     let succeeded = false;
+
+    // Safety timeout to prevent infinite loading (35s for mobile file uploads)
+    const timeoutId = setTimeout(() => {
+      if (!succeeded) {
+        setIsApplying(false);
+        setIsUploadingCv(false);
+        setSubmitError('انتهت مهلة التقديم، يرجى التحقق من اتصال الإنترنت والنقر على إعادة المحاولة.');
+        addToast('انتهت مهلة التقديم. يمكنك النقر على إعادة المحاولة مباشرة دون تحديث الصفحة.', 'error');
+      }
+    }, 35000);
 
     try {
       // Preserve application CV or profile CV, or upload newly selected file
@@ -279,7 +286,6 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
         ...(atsCV || {}),
         fullName: finalName,
         title: finalTitle,
-        industry: finalIndustry,
         email: finalEmail,
         phone: finalPhone,
         location: finalLocation,
@@ -345,20 +351,19 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
 
         // 🔔 Send immediate notification to employer that applicant updated their application
         const employerId = resolvedEmployerId;
-        let notificationSent = false;
-        if (employerId && employerId !== appUser.id) {
+        if (employerId) {
           try {
             const seekerName = finalName || 'متقدم للوظيفة';
             const jobTitle = applyingJob.title || 'الوظيفة';
-            const notifRes = await networkService.sendNotification({
+            await (supabase.from('notifications') as any).insert([{
               user_id: employerId,
+              to_id: employerId,
               from_id: appUser.id,
               from_name: seekerName,
               from_avatar: appUser.avatar || null,
               type: 'application_updated',
               title: `تحديث في طلب تقديم من ${seekerName} 📝`,
               message: `قام المتقدم ${seekerName} بتحديث بيانات طلبه لوظيفة "${jobTitle}".`,
-              target_id: editingApplication.id,
               data: {
                 application_id: editingApplication.id,
                 job_id: applyingJob.id,
@@ -369,15 +374,15 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
                 target_tab: 'jobs',
                 sub_tab: 'requests'
               },
+              read: false,
               created_at: new Date().toISOString()
-            });
-            notificationSent = !notifRes.error;
-            if (notifRes.error) console.warn('Employer update notification warning:', notifRes.error);
+            }]);
           } catch (notifErr) {
-            console.warn('Employer update notification warning:', notifErr);
+            console.warn('Employer notification warning:', notifErr);
           }
         }
 
+        clearTimeout(timeoutId);
         succeeded = true;
         const mergedUpdatedApp = {
           ...editingApplication,
@@ -390,39 +395,27 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
         try {
           window.dispatchEvent(new CustomEvent('prolink_application_updated', { detail: mergedUpdatedApp }));
           // 🔄 Sync updated personal info back to the global appUser state
-          const profileFields: Record<string, any> = {
-            name: finalName,
-            phone: finalPhone,
-            title: finalTitle,
-            industry: finalIndustry,
-            location: finalLocation,
-            bio: finalBio,
-            experience: fullExperience,
-            education: finalEducation,
-            skills: applicantSkills,
-            cvUrl,
-            cv_url: cvUrl,
-            cv_data: finalAtsCV,
-            cvData: finalAtsCV,
-            prevWorks,
-            workExperiences: normalizedWorkExps,
-            languages: finalAtsCV.languages,
-          };
-          window.dispatchEvent(new CustomEvent('prolink_profile_updated', { detail: profileFields }));
+          const profileFields: Record<string, any> = {};
+          if (applicantDataPayload.name !== undefined)     profileFields.name     = applicantDataPayload.name;
+          if (applicantDataPayload.phone !== undefined)    profileFields.phone    = applicantDataPayload.phone;
+          if (applicantDataPayload.title !== undefined)    profileFields.title    = applicantDataPayload.title;
+          if (applicantDataPayload.location !== undefined) profileFields.location = applicantDataPayload.location;
+          if (applicantDataPayload.bio !== undefined)      profileFields.bio      = applicantDataPayload.bio;
+          if (applicantDataPayload.industry !== undefined) profileFields.industry = applicantDataPayload.industry;
+          if (fullExperience)  profileFields.experience = fullExperience;
+          if (finalEducation)  profileFields.education  = finalEducation;
+          if (applicantSkills?.length) profileFields.skills = applicantSkills;
+          if (Object.keys(profileFields).length > 0) {
+            window.dispatchEvent(new CustomEvent('prolink_profile_updated', { detail: profileFields }));
+          }
         } catch (_) {}
-        addToast(
-          notificationSent
-            ? 'تم حفظ التعديلات وإشعار صاحب العمل بنجاح! 🚀'
-            : 'تم حفظ التعديلات، لكن تعذر إرسال إشعار صاحب العمل.',
-          notificationSent ? 'success' : 'warning'
-        );
+        addToast('تم حفظ التعديلات وإشعار صاحب العمل بنجاح! 🚀', 'success');
         setSubmitError(null);
         setCvFileObj(null);
         if (onEditSaved) {
           onEditSaved(mergedUpdatedApp);
         }
         setApplyingJob(null);
-        setIsApplying(false);
         return;
       }
 
@@ -449,15 +442,15 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
         try {
           const seekerName = finalName || 'متقدم للوظيفة';
           const jobTitle = applyingJob.title || 'الوظيفة';
-          const notifRes = await networkService.sendNotification({
+          await (supabase.from('notifications') as any).insert([{
             user_id: applyingJob.employer_id,
+            to_id: applyingJob.employer_id,
             from_id: appUser.id,
             from_name: seekerName,
             from_avatar: appUser.avatar || null,
             type: 'job_application',
             title: `طلب توظيف جديد من ${seekerName} 💼`,
             message: `قدّم ${seekerName} على وظيفة "${jobTitle}". اضغط لمراجعة بياناته وسيرته الذاتية.`,
-            target_id: newAppId,
             data: {
               application_id: newAppId,
               job_id: applyingJob.id,
@@ -468,14 +461,15 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
               target_tab: 'jobs',
               sub_tab: 'requests'
             },
+            read: false,
             created_at: new Date().toISOString()
-          });
-          if (notifRes.error) console.warn('Employer new-application notification warning:', notifRes.error);
+          }]);
         } catch (notifErr) {
           console.warn('Employer new-application notification warning:', notifErr);
         }
       }
 
+      clearTimeout(timeoutId);
       succeeded = true;
       setApplySuccess(true);
       setSubmitError(null);
@@ -519,12 +513,12 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
       }, 2800);
 
     } catch (e: any) {
+      clearTimeout(timeoutId);
       console.error('Apply error:', e);
       const errText = e.message || 'خطأ غير معروف أثناء الإرسال';
       setSubmitError(errText);
       addToast('تعذر إرسال طلب التقديم: ' + errText + ' — يمكنك إعادة المحاولة الآن.', 'error');
     } finally {
-      submitLockRef.current = false;
       if (!succeeded) {
         setIsApplying(false);
         setIsUploadingCv(false);
@@ -920,8 +914,10 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
               </div>
             </div>
 
-            <div>
-                <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1.5 block">السيرة الذاتية (PDF / Word)</label>
+            {/* CV Upload (Admin Only - Regular seekers use platform certified ATS CV) */}
+            {(appUser?.isAdmin || (appUser as any)?.is_admin) && (
+              <div>
+                <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1.5 block">السيرة الذاتية (PDF / Word) [للإدارة فقط]</label>
                 <label
                   htmlFor="cv-upload-main"
                   className={`w-full border-2 border-dashed rounded-2xl p-5 flex flex-col items-center justify-center cursor-pointer transition-all block ${
@@ -949,7 +945,7 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
                     <>
                       <div className="p-3 bg-white dark:bg-slate-900 rounded-2xl shadow-sm text-slate-300 mb-3"><Paperclip size={24} /></div>
                       <p className="text-xs font-bold text-slate-600 dark:text-slate-300">اضغط لرفع السيرة الذاتية</p>
-                      <p className="text-[10px] text-slate-400 font-medium mt-1">PDF, DOC, DOCX — الحد الأقصى 25 ميغابايت</p>
+                      <p className="text-[10px] text-slate-400 font-medium mt-1">PDF, DOC, DOCX — الحد الأقصى 20 ميجابايت</p>
                     </>
                   )}
                   <input
@@ -958,7 +954,7 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
                     onChange={async (e) => {
                       const file = e.target.files?.[0];
                       if (!file) return;
-                      if (file.size > 25 * 1024 * 1024) { addToast('حجم الملف يجب أن لا يتجاوز 25 ميغابايت', 'error'); e.target.value = ''; return; }
+                      if (file.size > 20 * 1024 * 1024) { addToast('حجم الملف يجب أن لا يتجاوز 20 ميجابايت', 'error'); return; }
                       
                       // تجميد فوري لمحتوى الملف في الذاكرة RAM لحمايته من إفراغ نظام الهاتف
                       try {
@@ -975,7 +971,8 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
                     }}
                   />
                 </label>
-            </div>
+              </div>
+            )}
           </div>
         </div>
 

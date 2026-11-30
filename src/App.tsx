@@ -19,7 +19,7 @@ import { supabase } from './lib/supabase';
 import { Post, Job, AppUser } from './types';
 import { SkeletonPostCard } from './components/ui';
 import { 
-  ToastContainer, ProfileModal, PostTransmissionCard, AuthView,
+  ToastContainer, ProfileModal, PostTransmissionCard, AuthView, RoleSelectionView,
   PostBox, NewsCarousel, SearchView, ApplyJobModal, QuickShareJobModal, RelocateModal,
   OnboardingModal, useOnboarding, CallingOverlay, PostNewsCard, PostDetailModal,
   EmailVerificationScreen, DetailFeedPage, EditPostModal
@@ -82,9 +82,9 @@ const TabSkeleton = () => (
 
 function App() {
   const {
-    user, appUser, loading, authLoading, authMode, setAuthMode,
+    user, appUser, loading, needsRole, authLoading, authMode, setAuthMode,
     pendingEmailVerification, setPendingEmailVerification,
-    posts, setPosts, hasMorePosts, isLoadingMorePosts, loadMorePosts, jobs, setJobs, allUsers, connections, notifications, messages, reports,
+    posts, setPosts, jobs, setJobs, allUsers, connections, notifications, messages, reports,
     activeTab, setActiveTab, searchQuery, setSearchQuery,
     canUseMessaging, canUseGroups, canUseNetwork,
     selectedProfile, setSelectedProfile, isEditingProfile, setIsEditingProfile,
@@ -92,7 +92,7 @@ function App() {
     selectedChat, setSelectedChat,
     selectedGroup, setSelectedGroup,
     addToast, handleGoogleLogin, handleEmailLogin, handleEmailSignUp, handlePhoneAuth, logout,
-    handleApplyJob, setAppUser, handleSyncSignal, handleAcceptSync,
+    handleApplyJob, setAppUser, selectRole, handleSyncSignal, handleAcceptSync,
     handleAcceptConnection, handleRejectConnection,
     handleLike, handleDislike, handleAddComment, handleEchoPost, handleDeletePost, handleDeleteJob, handleRelocateToUser, toggleProRank,
     setNotifications, readNotifIds, setReadNotifIds, setAllUsers, setMessages,
@@ -114,8 +114,8 @@ function App() {
   }, [activeTab, visitedTabs]);
 
   useEffect(() => {
-    if (isGuestMode || appUser) void fetchGroups();
-  }, [isGuestMode, appUser?.id]);
+    fetchGroups();
+  }, []);
 
   // ── خروج وضع الزائر تلقائياً عند تسجيل الدخول ──
   useEffect(() => {
@@ -147,6 +147,7 @@ function App() {
   const [cvExperiences, setCvExperiences] = useState<any[]>([]);
   const [cvFileObj, setCvFileObj] = useState<File | null>(null);
   const [applySuccess, setApplySuccess] = useState(false);
+  const [isSelectingRole, setIsSelectingRole] = useState(false);
   const [editingFeedJob, setEditingFeedJob] = useState<Job | null>(null);
   const [editingFeedPost, setEditingFeedPost] = useState<Post | null>(null);
   const [isRefreshingFeed, setIsRefreshingFeed] = useState(false);
@@ -203,24 +204,20 @@ function App() {
     setFeedVisibleCount(10);
   }, [selectedJobCategory]);
 
-  const feedIncludesPosts = selectedJobCategory === 'الكل' || selectedJobCategory === 'أخبار';
-  const canFetchOlderPosts = feedIncludesPosts && hasMorePosts;
-
   // ⚡ Automatic scroll-based infinite loading for the feed
   useEffect(() => {
     if (activeTab !== 'home') return;
     const handleScroll = () => {
       if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 600) {
-        if (feedVisibleCount < memoizedCombinedFeed.length) {
-          setFeedVisibleCount(prev => Math.min(prev + 10, memoizedCombinedFeed.length));
-        } else if (canFetchOlderPosts && !isLoadingMorePosts) {
-          void loadMorePosts();
-        }
+        setFeedVisibleCount(prev => {
+          if (prev >= memoizedCombinedFeed.length) return prev;
+          return Math.min(prev + 10, memoizedCombinedFeed.length);
+        });
       }
     };
     window.addEventListener('scroll', handleScroll, { passive: true });
     return () => window.removeEventListener('scroll', handleScroll);
-  }, [activeTab, memoizedCombinedFeed.length, feedVisibleCount, canFetchOlderPosts, isLoadingMorePosts, loadMorePosts]);
+  }, [activeTab, memoizedCombinedFeed.length]);
 
   useEffect(() => {
     if (activeTab !== 'home') return;
@@ -228,16 +225,12 @@ function App() {
     if (!el) return;
     const observer = new IntersectionObserver((entries) => {
       if (entries[0]?.isIntersecting) {
-        if (feedVisibleCount < memoizedCombinedFeed.length) {
-          setFeedVisibleCount(prev => Math.min(prev + 10, memoizedCombinedFeed.length));
-        } else if (canFetchOlderPosts && !isLoadingMorePosts) {
-          void loadMorePosts();
-        }
+        setFeedVisibleCount(prev => Math.min(prev + 10, memoizedCombinedFeed.length));
       }
     }, { rootMargin: '400px' });
     observer.observe(el);
     return () => observer.disconnect();
-  }, [activeTab, feedVisibleCount, memoizedCombinedFeed.length, canFetchOlderPosts, isLoadingMorePosts, loadMorePosts]);
+  }, [activeTab, feedVisibleCount, memoizedCombinedFeed.length]);
 
   const visibleFeedItems = useMemo(() => {
     return memoizedCombinedFeed.slice(0, feedVisibleCount);
@@ -269,7 +262,7 @@ function App() {
         jobType: pageJobFormData.jobType,
         category: finalCategory,
         working_hours: pageJobFormData.working_hours,
-        imageUrl: pageJobFormData.imageUrl || appUser.avatar || '',
+        imageUrl: appUser.avatar || '',
         employer_id: appUser.id,
         is_active: true,
       };
@@ -833,7 +826,7 @@ function App() {
     (g.description || '').toLowerCase().includes(searchQuery.toLowerCase())
   );
 
-  if (loading) return (
+  if (loading || (user && !appUser && !needsRole)) return (
     <div className="min-h-screen bg-[#f0f4f8] dark:bg-[#090d16] flex flex-col items-center justify-center relative overflow-hidden" dir="rtl">
       <IcyBackground />
       <div className="z-10 flex flex-col items-center">
@@ -885,6 +878,10 @@ function App() {
     );
   }
 
+  if ((needsRole || isSelectingRole) && !isGuestMode) {
+    return <RoleSelectionView selectRole={selectRole} appUser={appUser} />;
+  }
+
   // 🚫 Banned user screen
   if (appUser && appUser.isActive === false) {
     return (
@@ -934,7 +931,7 @@ function App() {
           notifications={notifications} appUser={appUser}
           setSelectedProfile={setSelectedProfile} setIsEditingProfile={setIsEditingProfile}
           toggleProRank={toggleProRank} setShowAdmin={setShowAdmin}
-          logout={logout}
+          setIsSelectingRole={setIsSelectingRole} logout={logout}
           theme={theme} toggleTheme={toggleTheme}
         />
       )}
@@ -1254,6 +1251,7 @@ function App() {
                                       initialIndex: jobIdx
                                     });
                                   }}
+                                  delay={Math.min(idx * 0.03, 0.3)}
                                   onEditJob={(job) => setEditingFeedJob(job)}
                                   onPublisherClick={(emp) => {
                                     setSelectedProfile(emp);
@@ -1267,27 +1265,14 @@ function App() {
                         ))}
 
                         {/* ⚡ Sentinel & Show More for Lazy-loaded Feed Windowing */}
-                        {(feedVisibleCount < memoizedCombinedFeed.length || canFetchOlderPosts) && (
+                        {feedVisibleCount < memoizedCombinedFeed.length && (
                           <div ref={feedObserverRef} className="py-4 flex flex-col items-center justify-center gap-2">
                             <button
-                              disabled={isLoadingMorePosts}
-                              onClick={() => {
-                                if (feedVisibleCount < memoizedCombinedFeed.length) {
-                                  setFeedVisibleCount(prev => Math.min(prev + 10, memoizedCombinedFeed.length));
-                                } else {
-                                  void loadMorePosts();
-                                }
-                              }}
-                              className="px-5 py-2.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-black text-slate-700 dark:text-slate-300 shadow-sm hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 transition-all flex items-center gap-2 cursor-pointer active:scale-95"
+                              onClick={() => setFeedVisibleCount(prev => Math.min(prev + 10, memoizedCombinedFeed.length))}
+                              className="px-5 py-2.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-black text-slate-700 dark:text-slate-300 shadow-sm hover:bg-slate-50 dark:hover:bg-slate-800 transition-all flex items-center gap-2 cursor-pointer active:scale-95"
                             >
-                              <span>
-                                {isLoadingMorePosts
-                                  ? 'جاري تحميل المنشورات...'
-                                  : feedVisibleCount < memoizedCombinedFeed.length
-                                    ? `عرض المزيد (${memoizedCombinedFeed.length - feedVisibleCount} متبقي)`
-                                    : 'تحميل منشورات أقدم'}
-                              </span>
-                              <ChevronDown size={14} className={isLoadingMorePosts ? '' : 'animate-bounce'} />
+                              <span>عرض المزيد ({memoizedCombinedFeed.length - feedVisibleCount} متبقي)</span>
+                              <ChevronDown size={14} className="animate-bounce" />
                             </button>
                           </div>
                         )}
@@ -1410,7 +1395,7 @@ function App() {
                         let targetUser = allUsers.find(x => String(x.id).toLowerCase() === String(id).toLowerCase());
                         if (!targetUser || !targetUser.name || targetUser.name === 'مستخدم' || targetUser.name === 'مستخدم محادثة') {
                           try {
-                            const { data: prof } = await supabase.rpc('prolink_get_profile', { p_user_id: id });
+                            const { data: prof } = await supabase.from('profiles').select('*').eq('id', id).maybeSingle();
                             if (prof) {
                               targetUser = mapProfile(prof);
                               setAllUsers(prev => [...prev.filter(x => x.id !== id), targetUser!]);

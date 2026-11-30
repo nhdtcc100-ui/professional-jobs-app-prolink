@@ -47,7 +47,10 @@ export const GeneratedCVModal: React.FC<GeneratedCVModalProps> = ({
     setDbProfile(null);
     let cancelled = false;
     supabase
-      .rpc('prolink_get_profile', { p_user_id: targetUserId })
+      .from('profiles')
+      .select('*')
+      .eq('id', targetUserId)
+      .maybeSingle()
       .then(({ data, error }) => {
         if (!cancelled && data && !error) {
           setDbProfile(data);

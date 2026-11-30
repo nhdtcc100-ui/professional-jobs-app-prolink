@@ -1,5 +1,4 @@
 import { DEFAULT_NEWS_PLACEHOLDER, handleImageError } from '../../../lib/utils/placeholders';
-import { mobileUploadService } from '../../../lib/services/mobileUploadService';
 import React, { useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
@@ -54,24 +53,40 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const coverInputRef = useRef<HTMLInputElement>(null);
 
-  const handleAvatarButtonClick = () => {
-    if (!onDirectAvatarPick) {
-      avatarInputRef.current?.click();
-      return;
+  const handleAvatarButtonClick = async () => {
+    // 1. Native Capacitor App (Android / iOS): Opens native MediaStore Photo Picker directly
+    if (typeof (window as any)?.Capacitor !== 'undefined' && (window as any).Capacitor.isNativePlatform()) {
+      try {
+        const { pickImageFromGallery } = await import('../../../lib/services/imageService');
+        const file = await pickImageFromGallery();
+        if (file && onDirectAvatarPick) {
+          onDirectAvatarPick(file);
+          return;
+        }
+      } catch (err) {
+        console.warn('[ProfileHeader] Native picker fallback:', err);
+      }
     }
-    void mobileUploadService.pickFile('avatar')
-      .then(file => { if (file) onDirectAvatarPick(file); })
-      .catch(err => console.warn('[ProfileHeader] Avatar picker failed:', err));
+    // 2. Web / Mobile Chrome: Trigger strict image file input
+    avatarInputRef.current?.click();
   };
 
-  const handleCoverButtonClick = () => {
-    if (!onDirectCoverPick) {
-      coverInputRef.current?.click();
-      return;
+  const handleCoverButtonClick = async () => {
+    // 1. Native Capacitor App (Android / iOS): Opens native MediaStore Photo Picker directly
+    if (typeof (window as any)?.Capacitor !== 'undefined' && (window as any).Capacitor.isNativePlatform()) {
+      try {
+        const { pickImageFromGallery } = await import('../../../lib/services/imageService');
+        const file = await pickImageFromGallery();
+        if (file && onDirectCoverPick) {
+          onDirectCoverPick(file);
+          return;
+        }
+      } catch (err) {
+        console.warn('[ProfileHeader] Native picker fallback:', err);
+      }
     }
-    void mobileUploadService.pickFile('cover')
-      .then(file => { if (file) onDirectCoverPick(file); })
-      .catch(err => console.warn('[ProfileHeader] Cover picker failed:', err));
+    // 2. Web / Mobile Chrome: Trigger strict image file input
+    coverInputRef.current?.click();
   };
 
   const currentRole = formData?.role || profile?.role || (formData as any)?.account_type || (profile as any)?.account_type || 'seeker';
@@ -114,11 +129,6 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
                 isUploadingCover ? 'opacity-50 pointer-events-none' : ''
               }`}
               title="تغيير صورة الغلاف من المعرض"
-              onClick={(e) => {
-                if (!onDirectCoverPick) return;
-                e.preventDefault();
-                handleCoverButtonClick();
-              }}
             >
               {isUploadingCover ? (
                 <Loader2 size={13} className="animate-spin text-blue-500" />
@@ -177,11 +187,6 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
                     isUploadingAvatar ? 'opacity-50 pointer-events-none' : ''
                   }`}
                   title="تغيير الصورة الشخصية من المعرض"
-                  onClick={(e) => {
-                    if (!onDirectAvatarPick) return;
-                    e.preventDefault();
-                    handleAvatarButtonClick();
-                  }}
                 >
                   {isUploadingAvatar ? (
                     <Loader2 size={11} className="animate-spin text-blue-500" />

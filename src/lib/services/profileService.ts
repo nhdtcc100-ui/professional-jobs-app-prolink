@@ -22,7 +22,7 @@ export const profileService = {
     try {
       const response = await supabase
         .from('profiles')
-        .select('id, name, avatar_url, cover_url, role, title, display_title, specialty, company_name, bio, location, skills, is_pro, is_available, open_to, is_active, created_at, website')
+        .select('*')
         .limit(limit);
       
       if (response.error) {
@@ -211,7 +211,7 @@ export const profileService = {
   },
 
   async getProfileById(userId: string) {
-    return supabase.rpc('prolink_get_profile', { p_user_id: userId });
+    return supabase.from('profiles').select('*').eq('id', userId).single();
   },
 
   /**
@@ -264,11 +264,7 @@ export const profileService = {
     // ✅ [SECURITY FIX MED-2] Defense-in-depth: explicitly block privilege-escalation fields.
     // Even though RLS on Supabase prevents is_admin changes at the DB level,
     // we reject them here too to enforce the principle of least privilege.
-    const FORBIDDEN_FIELDS = [
-      'is_admin', 'isAdmin', 'id', 'email', 'has_support_access', 'hasSupportAccess',
-      'has_erp_access', 'hasErpAccess', 'has_calls_access', 'hasCallsAccess',
-      'is_active', 'is_pro', 'account_type'
-    ];
+    const FORBIDDEN_FIELDS = ['is_admin', 'isAdmin', 'id', 'email'];
     for (const field of FORBIDDEN_FIELDS) {
       if (updates[field] !== undefined) {
         console.warn(`[Security] Blocked attempt to update forbidden field: '${field}'. This field cannot be changed by the client.`);
@@ -296,7 +292,6 @@ export const profileService = {
     if (updates.companyName !== undefined) dbUpdates.company_name  = updates.companyName;
     if (updates.location !== undefined)    dbUpdates.location      = updates.location;
     if (updates.industry !== undefined)    dbUpdates.title         = updates.industry;  // ← المسمى الوظيفي يُخزَّن في حقل title
-    if (updates.sector !== undefined)      dbUpdates.industry      = updates.sector;
     if (updates.title !== undefined)       dbUpdates.title         = updates.title;
     if (updates.website !== undefined)     dbUpdates.website       = updates.website;
     if (updates.avatar !== undefined)      dbUpdates.avatar_url    = updates.avatar;
@@ -311,8 +306,6 @@ export const profileService = {
     if (updates.cv_url !== undefined)     dbUpdates.cv_url        = updates.cv_url;
     if (updates.cv_data !== undefined)     dbUpdates.cv_data       = updates.cv_data;
     if (updates.cvData !== undefined)      dbUpdates.cv_data       = updates.cvData;
-    if (updates.prevWorks !== undefined)    dbUpdates.prev_works     = updates.prevWorks;
-    if (updates.workExperiences !== undefined) dbUpdates.work_experiences = updates.workExperiences;
     if (updates.cv_template !== undefined) dbUpdates.cv_template   = updates.cv_template;
     if (updates.cvTemplate !== undefined)  dbUpdates.cv_template   = updates.cvTemplate;
     if (updates.cv_updated_at !== undefined) dbUpdates.cv_updated_at = updates.cv_updated_at;
@@ -375,7 +368,6 @@ export const profileService = {
     }
 
     let result: any = null;
-    let directRequestFailed = false;
     const supabaseUrl = SUPABASE_URL;
     const supabaseAnonKey = SUPABASE_ANON_KEY;
 
@@ -409,9 +401,9 @@ export const profileService = {
 
         if (res.ok) {
           const rows = await res.json().catch(() => []);
-          result = Array.isArray(rows) && rows.length > 0
-            ? { data: rows, error: null }
-            : { data: [], error: { message: 'لم يُحفظ التغيير في قاعدة البيانات (0 صفوف محدثة). تحقق من صلاحيات الحساب.' } };
+          if (Array.isArray(rows) && rows.length > 0) {
+            result = { data: rows, error: null };
+          }
           break;
         }
 
@@ -423,16 +415,15 @@ export const profileService = {
           delete safeDbUpdates[missingColMatch[1]];
           continue;
         }
-        result = { data: null, error: errJson || { message: `فشل تحديث الملف الشخصي (${res.status})` } };
         break;
       } catch (fetchErr) {
         logger.warn('[profileService] Direct REST PATCH failed, falling back to client:', fetchErr);
-        directRequestFailed = true;
         break;
       }
     }
 
-    if (directRequestFailed) {
+    // 2. Client fallback only if direct REST didn't return rows
+    if (!result || !result.data || result.data.length === 0) {
       try {
         result = await Promise.race([
           supabase.from('profiles').update(safeDbUpdates).eq('id', userId).select('id'),
@@ -443,18 +434,7 @@ export const profileService = {
       }
     }
 
-    if (!result) {
-      result = {
-        data: [],
-        error: { message: 'تعذر حفظ التغيير بعد التحقق من أعمدة الملف الشخصي.' },
-      };
-    }
-
-    if (result.error || !Array.isArray(result.data) || result.data.length === 0) {
-      return result;
-    }
-
-    // 💾 Update local cache only after the database confirms the write.
+    // 💾 Always update local cache so profile, CV, avatar updates are never lost on refresh
     try {
       const cached = localStorage.getItem('prolink_cached_user');
       if (cached) {
@@ -470,12 +450,12 @@ export const profileService = {
             cv_data: updates.cv_data || updates.cvData || parsed.cv_data,
             cvData: updates.cv_data || updates.cvData || parsed.cvData,
             updated_at: nowIso,
-            avatar: updates.avatar !== undefined ? updates.avatar : updates.avatar_url !== undefined ? updates.avatar_url : parsed.avatar,
-            avatar_url: updates.avatar !== undefined ? updates.avatar : updates.avatar_url !== undefined ? updates.avatar_url : parsed.avatar_url,
-            coverUrl: updates.coverUrl !== undefined ? updates.coverUrl : updates.cover_url !== undefined ? updates.cover_url : parsed.coverUrl,
-            cover_url: updates.coverUrl !== undefined ? updates.coverUrl : updates.cover_url !== undefined ? updates.cover_url : parsed.cover_url,
-            cvUrl: updates.cvUrl !== undefined ? updates.cvUrl : updates.cv_url !== undefined ? updates.cv_url : parsed.cvUrl,
-            cv_url: updates.cvUrl !== undefined ? updates.cvUrl : updates.cv_url !== undefined ? updates.cv_url : parsed.cv_url,
+            avatar: updates.avatar || updates.avatar_url || parsed.avatar,
+            avatar_url: updates.avatar || updates.avatar_url || parsed.avatar_url,
+            coverUrl: updates.coverUrl || updates.cover_url || parsed.coverUrl,
+            cover_url: updates.coverUrl || updates.cover_url || parsed.cover_url,
+            cvUrl: updates.cvUrl || updates.cv_url || parsed.cvUrl,
+            cv_url: updates.cvUrl || updates.cv_url || parsed.cv_url,
           };
           localStorage.setItem('prolink_cached_user', JSON.stringify(updatedCached));
         }
@@ -486,11 +466,7 @@ export const profileService = {
   },
 
   async toggleProStatus(userId: string, currentStatus: boolean) {
-    return supabase.rpc('prolink_set_user_access', {
-      p_user_id: userId,
-      p_field: 'is_pro',
-      p_value: !currentStatus,
-    });
+    return supabase.from('profiles').update({ is_pro: !currentStatus }).eq('id', userId);
   },
 
   /**
@@ -540,7 +516,7 @@ export const profileService = {
 
       // إرسال إشعار للإدارة في جدول notifications ليظهر فوراً للأدمن
       try {
-        const { data: admins } = await supabase.rpc('prolink_list_admin_ids');
+        const { data: admins } = await supabase.from('profiles').select('id').eq('is_admin', true);
         const adminIds = (admins || []).map((a: any) => a.id).filter(Boolean);
         if (adminIds.length) {
           await supabase.from('notifications').insert(adminIds.map((adminId: string) => ({

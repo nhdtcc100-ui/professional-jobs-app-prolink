@@ -1,6 +1,6 @@
 import { revealTheme } from '../lib/motion/transitions';
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
-import { AUTH_STORAGE_KEY, supabase } from '../lib/supabase';
+import { supabase } from '../lib/supabase';
 import { AppUser, Post, Job, AppConnection, AppNotification } from '../types';
 import { authService, postService, jobService, networkService, profileService } from '../lib/services';
 import { callService } from '../lib/services/callService';
@@ -17,6 +17,7 @@ interface AppContextType {
   user: any | null;
   appUser: AppUser | null;
   loading: boolean;
+  needsRole: boolean;
   authLoading: boolean;
   authMode: 'login' | 'signup' | 'phone';
   setAuthMode: (mode: 'login' | 'signup' | 'phone') => void;
@@ -33,9 +34,6 @@ interface AppContextType {
   
   // Data State
   posts: Post[];
-  hasMorePosts: boolean;
-  isLoadingMorePosts: boolean;
-  loadMorePosts: () => Promise<number>;
   jobs: Job[];
   allUsers: AppUser[];
   connections: AppConnection[];
@@ -107,6 +105,7 @@ interface AppContextType {
   setAllUsers: React.Dispatch<React.SetStateAction<AppUser[]>>;
   setPosts: React.Dispatch<React.SetStateAction<Post[]>>;
   setMessages: React.Dispatch<React.SetStateAction<any[]>>;
+  selectRole: (role: 'seeker' | 'employer' | 'freelancer', extraData?: Record<string, any>) => Promise<void>;
   handleSyncSignal: (targetUser: AppUser) => Promise<void>;
   handleAcceptSync: (notif: AppNotification) => Promise<void>;
   handleAcceptConnection: (connId: string) => Promise<void>;
@@ -198,7 +197,7 @@ export const mapProfile = (p: any): any => {
     job_title: resolvedTitle,
     avatar: p.avatar_url || p.avatar || p.photo_url || p.image_url || null,
     avatar_url: p.avatar_url || p.avatar || p.photo_url || p.image_url || null,
-    role: typeof p.role === 'string' && p.role.trim() ? p.role : 'seeker',
+    role: p.role ?? '',  // لا تضع قيمة افتراضية — القيمة الفارغة مهمة لتحديد needsRole
     bio: p.bio || '',
     location: p.location || '',
     companyName: p.company_name || p.companyName || '',
@@ -251,56 +250,6 @@ export const mapProfile = (p: any): any => {
   };
 };
 
-const readCachedUser = (userId: string): AppUser | null => {
-  try {
-    const cached = JSON.parse(localStorage.getItem('prolink_cached_user') || 'null');
-    return cached?.id === userId ? cached : null;
-  } catch {
-    return null;
-  }
-};
-
-const createSessionUser = (sessionUser: any): AppUser => {
-  const cached = readCachedUser(sessionUser.id);
-  const metadata = sessionUser.user_metadata || {};
-  const role = cached?.role === 'seeker' || cached?.role === 'employer' || cached?.role === 'freelancer'
-    ? cached.role
-    : metadata.role === 'employer' || metadata.role === 'freelancer'
-      ? metadata.role
-      : 'seeker';
-
-  return mapProfile({
-    ...(cached || {}),
-    raw_user_meta_data: metadata,
-    id: sessionUser.id,
-    name: metadata.full_name || metadata.name || cached?.name || sessionUser.email?.split('@')[0] || 'مستخدم',
-    email: sessionUser.email || cached?.email || '',
-    phone: metadata.phone || cached?.phone || '',
-    avatar_url: metadata.avatar_url || metadata.avatar || cached?.avatar || null,
-    role,
-    is_admin: false,
-    isAdmin: false,
-    is_pro: false,
-    has_erp_access: false,
-    has_support_access: false,
-    has_calls_access: false,
-    is_active: cached?.isActive !== false,
-  });
-};
-
-const mergeSessionProfile = (profile: any, sessionUser: any): AppUser => {
-  const fallback = createSessionUser(sessionUser);
-  return mapProfile({
-    ...fallback,
-    ...profile,
-    id: profile.id || sessionUser.id,
-    name: profile.name || fallback.name,
-    email: profile.email || fallback.email,
-    phone: profile.phone || fallback.phone,
-    avatar_url: profile.avatar_url || profile.avatar || fallback.avatar,
-  });
-};
-
 export const getDeletedPostIds = (): Set<string> => {
   try {
     const raw = localStorage.getItem('prolink_deleted_posts');
@@ -337,17 +286,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [loading, setLoading] = useState<boolean>(() => {
     try {
-      const hasStoredSession = Boolean(localStorage.getItem(AUTH_STORAGE_KEY));
       const cached = localStorage.getItem('prolink_cached_user');
-      const parsed = cached ? JSON.parse(cached) : null;
-      const hasCachedRole = parsed?.role && ['seeker', 'employer', 'freelancer'].includes(parsed.role);
-      if (hasCachedRole) return false;
-      if (localStorage.getItem('prolink_guest_mode') === 'true' && !hasStoredSession) return false;
-      const hasAuthCallback = window.location.hash.includes('access_token=')
-        || new URLSearchParams(window.location.search).has('code');
-      return hasStoredSession || hasAuthCallback;
-    } catch {
-      return false;
+      if (!cached) return true;
+      const parsed = JSON.parse(cached);
+      // ✅ Show loading if cached user has no valid role (need to fetch from DB)
+      return !parsed?.role || !['seeker', 'employer', 'freelancer'].includes(parsed.role);
+    } catch (e) {
+      return true;
     }
   });
 
@@ -368,6 +313,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
+  const [needsRole, setNeedsRole] = useState(false);
   const [authLoading, setAuthLoading] = useState(false);
   // ── Guest Mode State ──
   const [isGuestMode, setIsGuestMode] = useState<boolean>(() => {
@@ -406,10 +352,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return del.length ? arr.filter(p => !del.includes(p.id)) : arr;
     } catch { return []; }
   });
-  const [hasMorePosts, setHasMorePosts] = useState(false);
-  const [isLoadingMorePosts, setIsLoadingMorePosts] = useState(false);
-  const postsCursorRef = useRef<string | null>(null);
-  const isLoadingMorePostsRef = useRef(false);
 
   const [jobs, setJobsRaw] = useState<Job[]>(() => {
     try {
@@ -1095,7 +1037,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (result.error) throw result.error;
 
       if (result.isNewUser) {
-        addToast('تم إنشاء حساب الهاتف بنجاح! 🎉');
+        addToast('تم إنشاء حساب الهاتف بنجاح! 🎉 اختر دورك للمتابعة.');
       } else {
         addToast('تم تسجيل الدخول بنجاح! 🚀');
       }
@@ -1116,6 +1058,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setAllUsers([]);
     setMessages([]);
     setNotifications([]);
+    setNeedsRole(false);
     setAuthMode('login');
 
     // حفظ الثيم قبل المسح ثم استعادته
@@ -1136,6 +1079,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  const selectRole = async (role: 'seeker' | 'employer' | 'freelancer', extraData?: Record<string, any>) => {
+    if (!user) return;
+    try {
+      const mergedUserData = {
+        ...(user.user_metadata as Record<string, unknown>),
+        ...(extraData || {})
+      };
+      const { error } = await authService.selectRole(user.id, role, mergedUserData);
+      if (error) throw error;
+
+      // ✅ أعِد تحميل الـ profile من قاعدة البيانات للتأكد من التحديث
+      const { data: profile } = await authService.getProfile(user.id);
+      if (profile) {
+        setAppUser(mapProfile(profile));
+      }
+
+      // ✅ الآن نُعيِّن needsRole=false فقط بعد التحقق من وجود profile محدَّث
+      setNeedsRole(false);
+      const roleName = role === 'seeker' ? 'باحث عن عمل' : role === 'employer' ? 'صاحب عمل' : 'عمل حر / كشفي';
+      addToast(`✅ تم تفعيل حسابك كـ ${roleName}! مرحباً بك.`);
+
+      // ✅ إعادة تحميل البيانات لتحديث عداد المنشورات والإحصائيات فوراً
+      setTimeout(() => fetchAllData(true, user.id), 300);
+    } catch (e: any) {
+      addToast("خطأ في حفظ البيانات: " + e.message, "error");
+    }
+  };
+
   // 🔄 Immediate role refresh without a page reload (fallback when realtime is disconnected)
   useEffect(() => {
     const onRoleUpdated = async () => {
@@ -1153,28 +1124,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => window.removeEventListener('prolink_role_updated', onRoleUpdated);
   }, [user?.id]);
 
-  // 🔄 Merge profile fields updated via application edit back into every consumer
+  // 🔄 Merge profile fields updated via application edit back into appUser
   useEffect(() => {
     const onProfileUpdated = (e: any) => {
       const fields = e.detail as Record<string, any>;
-      const userId = user?.id;
-      if (!userId || !fields || typeof fields !== 'object' || Object.keys(fields).length === 0) return;
-
-      setAppUser((prev: any) => prev ? { ...prev, ...fields } : prev);
-      setAllUsers((prev: any[]) => prev.map((profile: any) =>
-        profile.id === userId ? { ...profile, ...fields } : profile
-      ));
-      try {
-        const cached = localStorage.getItem('prolink_cached_user');
-        const parsed = cached ? JSON.parse(cached) : null;
-        if (parsed && (parsed.id === userId || !parsed.id)) {
-          localStorage.setItem('prolink_cached_user', JSON.stringify({ ...parsed, ...fields }));
-        }
-      } catch {}
+      if (fields && typeof fields === 'object' && Object.keys(fields).length > 0) {
+        setAppUser((prev: any) => prev ? { ...prev, ...fields } : prev);
+      }
     };
     window.addEventListener('prolink_profile_updated', onProfileUpdated);
     return () => window.removeEventListener('prolink_profile_updated', onProfileUpdated);
-  }, [user?.id]);
+  }, []);
 
   const fetchAllData = async (silent = false, explicitUserId?: string, force = false) => {
     if (isFetchingAllData.current) {
@@ -1250,12 +1210,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
 
         setPosts(filteredPosts as any);
-        const postDates = (postsRes.data as any[])
-          .map(p => p.created_at)
-          .filter((value): value is string => typeof value === 'string' && !Number.isNaN(Date.parse(value)))
-          .sort();
-        postsCursorRef.current = postDates[0] || null;
-        setHasMorePosts((postsRes.data as any[]).length >= 50);
         // ✅ Cache posts in localStorage for instant load next time
         try { localStorage.setItem('prolink_cached_posts', JSON.stringify(filteredPosts.slice(0, 60))); } catch {}
       }
@@ -1419,65 +1373,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       isFetchingAllData.current = false;
     }
   };
-
-  const loadMorePosts = useCallback(async (): Promise<number> => {
-    const cursor = postsCursorRef.current;
-    if (!cursor || !hasMorePosts || isLoadingMorePostsRef.current) return 0;
-
-    isLoadingMorePostsRef.current = true;
-    setIsLoadingMorePosts(true);
-    try {
-      const { data, error } = await postService.fetchPostsBefore(cursor, 20);
-      if (error || !data?.length) {
-        setHasMorePosts(false);
-        return 0;
-      }
-
-      const deletedIds = getDeletedPostIds();
-      const mapped = (data as any[])
-        .filter(p => !deletedIds.has(p.id))
-        .map(p => ({
-          ...p,
-          authorName: p.author_name,
-          authorAvatar: p.author_avatar,
-          authorId: p.author_id,
-          authorTitle: p.author_title || '',
-          likesCount: p.likes_count || 0,
-          dislikesCount: p.dislikes_count || 0,
-          created_at: p.created_at,
-          timestamp: { toDate: () => new Date(p.created_at) },
-          imageUrl: p.image_url,
-          videoUrl: p.video_url || null,
-          is_pro_post: p.author_name?.includes('Pro') || false,
-          isEcho: p.is_echo || false,
-          originalPostId: p.original_post_id || null,
-          originalAuthorName: p.original_author_name || null,
-          originalAuthorAvatar: p.original_author_avatar || null,
-          originalContent: p.original_content || null,
-        })) as Post[];
-
-      setPosts(prev => {
-        const existingIds = new Set(prev.map(p => p.id));
-        const next = [...prev, ...mapped.filter(p => !existingIds.has(p.id))];
-        try { localStorage.setItem('prolink_cached_posts', JSON.stringify(next.slice(0, 60))); } catch {}
-        return next;
-      });
-
-      const dates = (data as any[])
-        .map(p => p.created_at)
-        .filter((value): value is string => typeof value === 'string' && !Number.isNaN(Date.parse(value)))
-        .sort();
-      if (dates[0]) postsCursorRef.current = dates[0];
-      setHasMorePosts(data.length === 20);
-      return mapped.length;
-    } catch (error) {
-      console.warn('[AppContext] Load more posts failed:', error);
-      return 0;
-    } finally {
-      isLoadingMorePostsRef.current = false;
-      setIsLoadingMorePosts(false);
-    }
-  }, [hasMorePosts]);
 
   // ─── Guest Mode Auto-fetch ──────────────────────────────────────────────────
   useEffect(() => {
@@ -1725,7 +1620,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const handleAcceptSync = async (notif: AppNotification) => {
     if (notif.fromId) {
-      supabase.rpc('prolink_get_profile', { p_user_id: notif.fromId }).then(({ data: prof }) => {
+      supabase.from('profiles').select('*').eq('id', notif.fromId).maybeSingle().then(({ data: prof }) => {
         if (prof) {
           const mapped = mapProfile(prof);
           setAllUsers(prev => [...prev.filter(x => x.id !== notif.fromId), mapped]);
@@ -1772,7 +1667,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const conn = connections.find(c => c.id === connId);
     const otherUserId = conn ? (conn.requesterId === appUser?.id ? conn.recipientId : conn.requesterId) : undefined;
     if (otherUserId) {
-      supabase.rpc('prolink_get_profile', { p_user_id: otherUserId }).then(({ data: prof }) => {
+      supabase.from('profiles').select('*').eq('id', otherUserId).maybeSingle().then(({ data: prof }) => {
         if (prof) {
           const mapped = mapProfile(prof);
           setAllUsers(prev => [...prev.filter(x => x.id !== otherUserId), mapped]);
@@ -2016,19 +1911,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const toggleProRank = async () => {
     if (user && appUser) {
-      if (!isUserAdmin(appUser)) {
-        addToast('ترقية العضوية تتطلب موافقة الإدارة', 'info');
-        return;
-      }
       try {
         const { error } = await profileService.toggleProStatus(user.id, appUser.isPro);
         if (error) throw error;
         setAppUser({ ...appUser, isPro: !appUser.isPro });
         addToast("تم تحديث حالة العضوية");
-      } catch (e) {
-        console.error(e);
-        addToast('تعذر تحديث العضوية', 'error');
-      }
+      } catch (e) { console.error(e); }
     }
   };
 
@@ -2149,10 +2037,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   useEffect(() => {
     let isInitialized = false;
-    const loadingTimeout = setTimeout(() => {
-      isInitialized = true;
-      setLoading(false);
-    }, 10000);
 
     // ── ① جلب الجلسة الحالية فوراً (بدون انتظار onAuthStateChange) ─────────
     const initSession = async () => {
@@ -2160,43 +2044,38 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const { data: { session } } = await supabase.auth.getSession();
         if (session?.user) {
           const u = session.user;
-          const fallback = createSessionUser(u);
           setUser(u as any);
-          setAppUser(prev => prev?.id === u.id ? prev : fallback);
-          setAllUsers(prev => {
-            if (prev.some(e => e.id === fallback.id)) return prev;
-            return [...prev, fallback];
-          });
-          isInitialized = true;
-          clearTimeout(loadingTimeout);
-          setLoading(false);
-          setTimeout(() => fetchAllData(true, u.id), 0);
-
           let { data: profile } = await authService.getProfile(u.id);
-          if (!profile) {
-            await authService.ensureProfile(u.id, {
-              name: u.user_metadata?.full_name ||
-                    u.user_metadata?.name ||
-                    u.email?.split('@')[0] ||
-                    'مستخدم',
-              email: u.email || '',
-              phone: u.user_metadata?.phone || '',
-              role: u.user_metadata?.role || '',
+          if (profile) {
+            // ✅ إذا اختار المستخدم دوراً محدداً أثناء التسجيل (مثلاً باحث عن عمل)، نضمن اعتماده وتحديث قاعدة البيانات
+            if (u.user_metadata?.role && profile.role !== u.user_metadata.role && !isUserAdmin(profile)) {
+              profile.role = u.user_metadata.role;
+              try {
+                await supabase.from('profiles').update({ role: u.user_metadata.role }).eq('id', u.id);
+              } catch (_) {}
+            }
+
+            // ✅ مصدر واحد للحقيقة: role من DB فقط. لا نعتمد user_metadata كبديل
+            // إذا كان الدور فارغاً → شاشة اختيار الدور (needsRole=true)
+            const mapped = mapProfile(profile);
+            setAppUser(mapped);
+            setAllUsers(prev => {
+              if (prev.some(e => e.id === mapped.id)) return prev;
+              return [...prev, mapped];
             });
-            const retry = await authService.getProfile(u.id);
-            profile = retry.data;
+            const hasRole = profile.role && profile.role !== '';
+            setNeedsRole(!hasRole);
+
+            // ✅ Load all data immediately on app open (fixes dashboard refresh bug)
+            // Pass userId explicitly to avoid stale closure on `user` state
+            if (hasRole) {
+              setTimeout(() => fetchAllData(true, session.user.id), 50);
+            }
           }
-          const mapped = profile ? mergeSessionProfile(profile, u) : createSessionUser(u);
-          setAppUser(mapped);
-          setAllUsers(prev => {
-            if (prev.some(e => e.id === mapped.id)) return prev.map(e => e.id === mapped.id ? mapped : e);
-            return [...prev, mapped];
-          });
         }
       } catch (e) {
         console.warn('[AppContext] initSession error:', e);
       } finally {
-        clearTimeout(loadingTimeout);
         isInitialized = true;
         setLoading(false);
       }
@@ -2213,14 +2092,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // نُعيد تحميل البروفايل لضمان عرض الواجهة بشكل صحيح
       if (event === 'TOKEN_REFRESHED' && session?.user) {
         setUser(session.user as any);
-        setAppUser(prev => prev?.id === session.user.id ? prev : createSessionUser(session.user));
+        // تحقق إذا كان appUser غير محمّل بعد
+        setAppUser(prev => {
+          if (!prev) {
+            // لم يُحمَّل بعد — سيتولى المنطق أدناه التحميل
+            return prev;
+          }
+          return prev; // محمّل بالفعل — لا تفعل شيئاً
+        });
+        // إذا لم يكن هناك appUser، نُعيد تشغيل initSession
+        // نستخدم setTimeout(0) لتجنب race conditions مع React state
         setTimeout(async () => {
           try {
             const { data: profile } = await authService.getProfile(session.user.id);
             if (profile) {
-              const mapped = mergeSessionProfile(profile, session.user);
-              setAppUser(prev => prev?.id === session.user.id ? mapped : prev);
-              if (!isFetchingAllData.current) {
+              const mapped = mapProfile(profile);
+              setAppUser(prev => prev ?? mapped); // فقط إذا لم يكن محمّلاً
+              const hasRole = profile.role && profile.role !== '';
+              if (hasRole && !isFetchingAllData.current) {
                 fetchAllData(true, session.user.id);
               }
             }
@@ -2233,7 +2122,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       const u = session?.user || null;
       setUser(u as any);
-      if (u) setAppUser(prev => prev?.id === u.id ? prev : createSessionUser(u));
 
       // ── مسح كاش المستخدم القديم فوراً إذا تسجّل مستخدم مختلف ──
       if (u) {
@@ -2259,12 +2147,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       if (u) {
-        isInitialized = true;
-        setLoading(false);
-        setTimeout(() => {
-          fetchAllData(true, u.id, true);
-          fetchMyGroups();
-        }, 0);
+        if (!isInitialized) setLoading(true);
+        const timeout = setTimeout(() => setLoading(false), 10000);
 
         try {
           let { data: profile } = await authService.getProfile(u.id);
@@ -2284,29 +2168,55 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             profile = retry.data;
           }
 
-          const mapped = profile ? mergeSessionProfile(profile, u) : createSessionUser(u);
-          setAppUser(mapped);
-          setAllUsers(prev => {
-            if (prev.some(existing => existing.id === mapped.id)) {
-              return prev.map(existing => existing.id === mapped.id ? mapped : existing);
+          if (profile) {
+            // ✅ إذا اختار المستخدم دوراً محدداً أثناء التسجيل (مثلاً باحث عن عمل)، نضمن اعتماده وتحديث قاعدة البيانات
+            if (u.user_metadata?.role && profile.role !== u.user_metadata.role && !isUserAdmin(profile)) {
+              profile.role = u.user_metadata.role;
+              try {
+                await supabase.from('profiles').update({ role: u.user_metadata.role }).eq('id', u.id);
+              } catch (_) {}
             }
-            return [...prev, mapped];
-          });
+
+            // ✅ مصدر واحد للحقيقة: role من DB فقط. لا نعتمد user_metadata كبديل
+            // إذا كان الدور فارغاً → شاشة اختيار الدور (needsRole=true)
+            const mapped = mapProfile(profile);
+            setAppUser(mapped);
+            setAllUsers(prev => {
+              if (prev.some(existing => existing.id === mapped.id)) {
+                return prev.map(existing => existing.id === mapped.id ? mapped : existing);
+              }
+              return [...prev, mapped];
+            });
+            const isAdm = isUserAdmin(profile);
+            const hasValidRole = profile.role === 'seeker' || profile.role === 'employer' || profile.role === 'freelancer';
+            const hasRole = isAdm || hasValidRole;
+            setNeedsRole(!hasRole);
+
+            // ✅ تحميل فوري وشامل لجميع البيانات (منشورات، وظائف، مستخدمين) لأي مستخدم (إيميل أو هاتف)
+            fetchAllData(true, u.id, true);
+            if (hasRole) {
+              fetchMyGroups();
+            }
+          } else {
+            console.error('[AppContext] Failed to create or fetch profile for user:', u.id);
+            setNeedsRole(true);
+          }
         } catch (e) {
           console.error('[AppContext] Profile load error:', e);
+          setNeedsRole(true);
         } finally {
+          clearTimeout(timeout);
+          isInitialized = true;
           setLoading(false);
         }
       } else {
         // ── تسجيل الخروج ──────────────────────────────────────────────
         setAppUser(null);
+        setNeedsRole(false);
         setLoading(false);
       }
     });
-    return () => {
-      clearTimeout(loadingTimeout);
-      subscription.unsubscribe();
-    };
+    return () => subscription.unsubscribe();
   }, []);
 
   // ── Capacitor App Lifecycle: refresh data when app returns to foreground ──
@@ -2380,7 +2290,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // ─── Realtime Subscriptions & Background Refresh ─────────────────────────
   useEffect(() => {
-    if (!user) return;
+    if (!user || needsRole) return;
 
     fetchAllData();
     fetchMyGroups();
@@ -2427,7 +2337,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     const setupRealtimeSubscriptions = (force = false) => {
-      if (!user) return;
+      if (!user || needsRole) return;
 
       // ⚡ Skip if channel is already healthy (prevents unnecessary teardown)
       if (!force && isChannelsHealthy()) {
@@ -2541,7 +2451,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             });
           }
         })
-        // 2. Jobs (Realtime Live Insert, Update, Delete)
+        // 2. Profiles
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, payload => {
+          const p = payload.new as any;
+          if (p && p.id) {
+            setAllUsers(prev => prev.map(u => u.id === p.id ? mapProfile(p) : u));
+            setAppUserRaw(current => {
+              if (current && current.id === p.id) {
+                const mapped = mapProfile(p);
+                try {
+                  localStorage.setItem('prolink_cached_user', JSON.stringify(mapped));
+                  if (current.role !== mapped.role) {
+                    localStorage.removeItem('prolink_pending_role_req');
+                    window.dispatchEvent(new CustomEvent('prolink_role_updated', {
+                      detail: { role: mapped.role, status: 'approved' }
+                    }));
+                  }
+                } catch (_) {}
+                return mapped;
+              }
+              return current;
+            });
+          }
+        })
+        // 3. Jobs (Realtime Live Insert, Update, Delete)
         .on('postgres_changes', { event: '*', schema: 'public', table: 'jobs' }, payload => {
           if (payload.eventType === 'DELETE') {
             const oldId = (payload.old as any)?.id;
@@ -2697,7 +2630,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const handleVisibilityChange = async () => {
       resetStuckLocksAndQueues();
-      if (document.visibilityState !== 'visible' || !user) return;
+      if (document.visibilityState !== 'visible' || !user || needsRole) return;
       try {
         await ensureFreshSession();
       } catch (_) {}
@@ -2713,7 +2646,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const handleOnline = async () => {
       resetStuckLocksAndQueues();
-      if (!user) return;
+      if (!user || needsRole) return;
       try {
         await ensureFreshSession();
       } catch (_) {}
@@ -2733,14 +2666,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         activeChannelsRef.current = [];
       }
     };
-  }, [user?.id]);
+  }, [user?.id, needsRole]);
 
   const value = {
     user: isGuestMode ? null : user,
     appUser: isGuestMode ? null : appUser,
-    loading, authLoading, authMode, setAuthMode,
+    loading, needsRole, authLoading, authMode, setAuthMode,
     pendingEmailVerification, setPendingEmailVerification,
-    posts: effectivePosts, hasMorePosts, isLoadingMorePosts, loadMorePosts, jobs: effectiveJobs, allUsers: effectiveAllUsers, connections, seenConnectionIds, setSeenConnectionIds,
+    posts: effectivePosts, jobs: effectiveJobs, allUsers: effectiveAllUsers, connections, seenConnectionIds, setSeenConnectionIds,
     notifications, readNotifIds, setReadNotifIds, readNotifTimestamps,
     messages: effectiveMessages, isMockEnabled, readMessageIds, readChatSenders, reports, myGroups,
     unreadMessagesCount, pendingRequestsCount, unreadNotificationsCount,
@@ -2759,7 +2692,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setAppUser(u);
     },
     setNotifications, setAllUsers, setPosts, setMessages, setMyGroups,
-    handleSyncSignal, handleAcceptSync, handleAcceptConnection, handleRejectConnection, handleLike, likedPosts, handleDislike, dislikedPosts, handleAddComment, handleEchoPost, handleDeletePost, handleDeleteJob, setJobs, handleRelocateToUser, toggleProRank,
+    selectRole, handleSyncSignal, handleAcceptSync, handleAcceptConnection, handleRejectConnection, handleLike, likedPosts, handleDislike, dislikedPosts, handleAddComment, handleEchoPost, handleDeletePost, handleDeleteJob, setJobs, handleRelocateToUser, toggleProRank,
     authEmail, setAuthEmail, authPhone, setAuthPhone, authName, setAuthName, authPassword, setAuthPassword,
     fetchMyGroups,
     allGroups,

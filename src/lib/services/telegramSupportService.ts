@@ -12,7 +12,7 @@ try {
 
 export interface TelegramConfig {
   handle: string;
-  botTokenConfigured: boolean;
+  botToken: string;
   chatId: string;
 }
 
@@ -45,14 +45,15 @@ export const telegramSupportService = {
     return DEFAULT_HANDLE;
   },
 
+  /** Admin-only: full config (incl. bot token) is served by the edge function. */
   async getConfig(): Promise<TelegramConfig> {
-    const fallback: TelegramConfig = { handle: this.getCachedHandle(), botTokenConfigured: false, chatId: '' };
+    const fallback: TelegramConfig = { handle: this.getCachedHandle(), botToken: '', chatId: '' };
     try {
       const res = await invokeSupport('get-config');
       if (res?.ok && res.config) {
         const config: TelegramConfig = {
           handle: res.config.handle || DEFAULT_HANDLE,
-          botTokenConfigured: !!res.config.botTokenConfigured,
+          botToken: res.config.botToken || '',
           chatId: res.config.chatId || '',
         };
         try { localStorage.setItem(STORAGE_HANDLE_KEY, config.handle); } catch (_) {}
@@ -97,7 +98,7 @@ export const telegramSupportService = {
       if (res?.ok) {
         const config: TelegramConfig = {
           handle: res.config?.handle || newHandle || this.getCachedHandle(),
-          botTokenConfigured: res.config?.botTokenConfigured !== false,
+          botToken: res.config?.botToken || '',
           chatId: res.config?.chatId || '',
         };
         try {
@@ -106,9 +107,9 @@ export const telegramSupportService = {
         } catch (_) {}
         return { success: true, config };
       }
-      return { success: false, config: { handle: newHandle || this.getCachedHandle(), botTokenConfigured: false, chatId: '' }, error: res?.error || 'فشل الحفظ' };
+      return { success: false, config: { handle: newHandle || this.getCachedHandle(), botToken: '', chatId: '' }, error: res?.error || 'فشل الحفظ' };
     } catch (e: any) {
-      return { success: false, config: { handle: newHandle || this.getCachedHandle(), botTokenConfigured: false, chatId: '' }, error: e?.message };
+      return { success: false, config: { handle: newHandle || this.getCachedHandle(), botToken: '', chatId: '' }, error: e?.message };
     }
   },
 

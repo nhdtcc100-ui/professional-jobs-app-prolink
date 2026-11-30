@@ -46,7 +46,7 @@ import {
 import { GroupDetailView, CreateGroupPage } from './groups';
 import { MessagingSettingsPage } from './MessagingSettingsPage';
 import { supabase } from '../../lib/supabase';
-import { mobileUploadService, isVideoFile } from '../../lib/services/mobileUploadService';
+import { imageService } from '../../lib/services/imageService';
 import { AppUser, AppConnection } from '../../types';
 import { useAppContext, mapProfile } from '../../contexts/AppContext';
 
@@ -133,11 +133,6 @@ const playSendSound = () => {
 
 const triggerHaptic = () => { safeVibrate(20); };
 
-const revokePreviewUrl = (preview: string | null) => {
-  if (!preview) return;
-  URL.revokeObjectURL(preview.startsWith('video:') ? preview.slice(6) : preview);
-};
-
 export function MessagingView({ 
   messages, 
   setMessages,
@@ -161,13 +156,9 @@ export function MessagingView({
   const [isSendingFile, setIsSendingFile] = useState(false); // Only locks during file upload
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const previewUrlRef = useRef<string | null>(null);
-  const sendingFileRef = useRef(false);
   const [showEmojis, setShowEmojis] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showMessagingSettings, setShowMessagingSettings] = useState(false);
-
-  useEffect(() => () => revokePreviewUrl(previewUrlRef.current), []);
 
   // 🛡️ Mobile & Browser Back-Button Handling for Messaging Settings
   useEffect(() => {
@@ -256,7 +247,10 @@ export function MessagingView({
     if (!selectedChat?.id) return;
     if (!selectedChat.name || selectedChat.name === 'مستخدم' || selectedChat.name === 'مستخدم محادثة') {
       supabase
-        .rpc('prolink_get_profile', { p_user_id: selectedChat.id })
+        .from('profiles')
+        .select('*')
+        .eq('id', selectedChat.id)
+        .maybeSingle()
         .then(({ data: prof }) => {
           if (prof) {
             const mapped = mapProfile(prof);
@@ -279,7 +273,7 @@ export function MessagingView({
     if (unknownPartnerIds.length > 0) {
       supabase
         .from('profiles')
-        .select('id, name, avatar_url, role, title, display_title, specialty, company_name, location, is_pro, is_available, bio')
+        .select('*')
         .in('id', unknownPartnerIds)
         .then(({ data: profiles }) => {
           if (profiles && profiles.length > 0) {
@@ -578,19 +572,21 @@ export function MessagingView({
 
   const handleAttachment = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file || !currentUser || !selectedChat || sendingFileRef.current) return;
-
-    revokePreviewUrl(previewUrlRef.current);
-    const previewUrl = URL.createObjectURL(file);
-    previewUrlRef.current = isVideoFile(file) ? `video:${previewUrl}` : previewUrl;
-    setPendingPreview(previewUrlRef.current);
+    if (!file || !currentUser || !selectedChat) return;
+    
+    const isVideo = file.type.startsWith('video/');
+    if (isVideo) {
+      setPendingPreview('video:' + URL.createObjectURL(file));
+    } else {
+      const reader = new FileReader();
+      reader.onload = () => setPendingPreview(reader.result as string);
+      reader.readAsDataURL(file);
+    }
     setPendingFile(file);
     e.target.value = '';
   };
 
   const cancelPendingFile = () => {
-    revokePreviewUrl(previewUrlRef.current);
-    previewUrlRef.current = null;
     setPendingFile(null);
     setPendingPreview(null);
   };
@@ -641,7 +637,7 @@ export function MessagingView({
     if ((!content.trim() && !pendingFile) || !selectedChat) return;
     if (msgError) return;
     // For file messages, lock UI during upload only
-    if (pendingFile && sendingFileRef.current) return;
+    if (pendingFile && isSendingFile) return;
 
     // 🔒 Sanitize text before sending
     const msgText = sanitizeInput(content.trim(), {
@@ -650,7 +646,6 @@ export function MessagingView({
       email: currentUser?.email
     });
     const fileToSend = pendingFile;
-    const previewToSend = pendingPreview;
 
     // ⚡ Clear input IMMEDIATELY — never block the user
     setContent('');
@@ -663,19 +658,16 @@ export function MessagingView({
 
     if (fileToSend) {
       // File uploads show a spinner during upload
-      sendingFileRef.current = true;
       setIsSendingFile(true);
       const tempId = 'temp-' + Date.now();
-      let restorePending = false;
       try {
-        const isVideo = isVideoFile(fileToSend);
-        const { uploadPromise } = await mobileUploadService.uploadFile(
-          fileToSend,
-          isVideo ? 'chat-video' : 'chat-image',
-          currentUser.id
-        );
-        const finalUrl = await uploadPromise;
-        if (!finalUrl) throw new Error('فشل رفع المرفق، لم يتم إرسال الرسالة');
+        const isVideo = fileToSend.type.startsWith('video/');
+        let finalUrl = '';
+        if (isVideo) {
+          finalUrl = await imageService.uploadVideo(fileToSend, currentUser.id) || '';
+        } else {
+          finalUrl = await imageService.processAndUpload(fileToSend, currentUser.id, 'images');
+        }
         const prefix = isVideo ? '[MEDIA:video]' : '[MEDIA:photo]';
         const mediaContent = msgText ? `${prefix}${finalUrl}\n${msgText}` : `${prefix}${finalUrl}`;
 
@@ -704,19 +696,10 @@ export function MessagingView({
         }
       } catch (err: any) {
         console.error('File send failed:', err);
-        setMessages(prev => prev.filter(m => m.id !== tempId));
-        setPendingFile(fileToSend);
-        setPendingPreview(previewToSend);
-        setContent(msgText);
-        restorePending = true;
+        markMsgFailed(tempId);
         addToast?.(err?.message || 'فشل إرسال الملف — اضغط لإعادة المحاولة ❌', 'error');
       } finally {
-        sendingFileRef.current = false;
         setIsSendingFile(false);
-        if (!restorePending) {
-          revokePreviewUrl(previewToSend);
-          if (previewUrlRef.current === previewToSend) previewUrlRef.current = null;
-        }
       }
     } else if (msgText) {
       // ⚡ Direct, Clean, Independent Database Insertion:
@@ -1532,7 +1515,7 @@ export function MessagingView({
               {/* Main input row */}
               <div className={`flex items-center gap-2 bg-slate-100 rounded-2xl p-1.5 transition-all border ${msgError ? 'border-red-400 bg-red-50/20' : 'border-transparent focus-within:bg-white focus-within:border-blue-300'}`}>
                 <input type="file" ref={fileInputRef} className="hidden" accept="image/*,video/*" onChange={handleAttachment} />
-                <button onClick={() => fileInputRef.current?.click()} disabled={isSendingFile} className={`p-2 rounded-xl transition-all shrink-0 disabled:opacity-40 ${pendingFile ? 'text-blue-600 bg-blue-50' : 'text-slate-400 hover:text-blue-600'}`}>
+                <button onClick={() => fileInputRef.current?.click()} className={`p-2 rounded-xl transition-all shrink-0 ${pendingFile ? 'text-blue-600 bg-blue-50' : 'text-slate-400 hover:text-blue-600'}`}>
                   <ImageIcon size={18} />
                 </button>
                 <button onClick={() => setShowEmojis(!showEmojis)} className={`p-2 rounded-xl transition-all shrink-0 ${showEmojis ? 'text-blue-600 bg-blue-50' : 'text-slate-400'}`}>

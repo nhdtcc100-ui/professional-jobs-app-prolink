@@ -32,6 +32,7 @@ jobs:
             echo "::warning::SUPABASE_ACCESS_TOKEN secret is not set. Add it in repo Settings > Secrets to enable function deployment."
             exit 0
           fi
-          supabase functions deploy telegram-support --project-ref "$SUPABASE_PROJECT_REF"
-          supabase functions deploy notify-telegram --project-ref "$SUPABASE_PROJECT_REF" --no-verify-jwt
-          supabase functions deploy telegram-webhook --project-ref "$SUPABASE_PROJECT_REF" --no-verify-jwt
+          for fn in telegram-support ai-gemini notify-telegram telegram-webhook; do
+            echo "Deploying $fn ..."
+            supabase functions deploy "$fn" --project-ref "$SUPABASE_PROJECT_REF" --no-verify-jwt
+          done

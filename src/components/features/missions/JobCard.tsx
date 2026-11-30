@@ -16,6 +16,7 @@ import { getJobCategory, cleanJobDescription, isJobActive } from '../../../lib/u
 interface JobCardProps {
   job: Job;
   onClick: (job: Job) => void;
+  delay?: number;
   compact?: boolean;
   matchScore?: number;
   onEditJob?: (job: Job) => void;
@@ -23,18 +24,18 @@ interface JobCardProps {
   onPublisherClick?: (employer: any) => void;
 }
 
-export const JobCard = React.memo(({ job, onClick, compact = false, matchScore = 0, onEditJob, onDeleteJob, onPublisherClick }: JobCardProps) => {
+export const JobCard = React.memo(({ job, onClick, delay = 0, compact = false, matchScore = 0, onEditJob, onDeleteJob, onPublisherClick }: JobCardProps) => {
   const { allUsers, appUser, addToast, refreshData } = useAppContext();
   
   const employer = React.useMemo(() => allUsers.find(u => u.id === job.employer_id), [allUsers, job.employer_id]);
-  const avatarUrl = (job as any).employer_avatar || (job as any).employerAvatar || employer?.avatar || (employer as any)?.avatar_url || `${import.meta.env.BASE_URL}logo.png`;
+  const avatarUrl = (job as any).employer_avatar || (job as any).employerAvatar || employer?.avatar || (employer as any)?.avatar_url || `https://ui-avatars.com/api/?name=${encodeURIComponent(job.company)}&background=0a66c2&color=fff`;
   
   // Ensure cover and avatar are NEVER the same image (prevent duplicate avatar on cover)
   let rawCover = (job as any).employer_cover || (job as any).employerCover || job.image_url || employer?.coverUrl || (employer as any)?.cover_url;
   if (rawCover && (rawCover === avatarUrl || rawCover === employer?.avatar)) {
     rawCover = (job as any).employer_cover || (job as any).employerCover || employer?.coverUrl || (employer as any)?.cover_url || null;
   }
-  const coverUrl = rawCover || null;
+  const coverUrl = rawCover || 'https://images.unsplash.com/photo-1557683316-973673baf926?w=800&q=80';
   const isActive = isJobActive(job);
 
   // ── Bookmark state (localStorage) ──────────────────────────────
@@ -165,12 +166,11 @@ export const JobCard = React.memo(({ job, onClick, compact = false, matchScore =
   if (compact) {
     return (
       <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ duration: 0.2 }}
-        data-testid="job-card"
+        initial={{ opacity: 0, x: -10 }}
+        animate={{ opacity: 1, x: 0 }}
+        transition={{ delay: Math.min(delay, 0.3), duration: 0.3 }}
         onClick={() => onClick(job)}
-        className={`group bg-white dark:bg-slate-800/90 border rounded-[1.5rem] overflow-hidden cursor-pointer transition-[box-shadow,border-color] duration-200 active:scale-[0.99] flex items-center p-3 gap-4 border-slate-100 dark:border-slate-700 hover:shadow-md hover:border-blue-100 dark:hover:border-blue-900 diwani-neon-card ${!isActive && 'opacity-70'}`}
+        className={`group bg-white dark:bg-slate-800/90 border rounded-[1.5rem] overflow-hidden cursor-pointer transition-all duration-300 active:scale-[0.99] flex items-center p-3 gap-4 border-slate-100 dark:border-slate-700 hover:shadow-md hover:border-blue-100 dark:hover:border-blue-900 diwani-neon-card ${!isActive && 'opacity-70'}`}
       >        <div className="w-12 h-12 rounded-xl border border-slate-100 dark:border-slate-700 overflow-hidden bg-slate-50 dark:bg-slate-900 shrink-0">
           <img src={avatarUrl} alt={job.company} className="w-full h-full object-cover" />
         </div>
@@ -214,32 +214,23 @@ export const JobCard = React.memo(({ job, onClick, compact = false, matchScore =
 
   return (
     <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      transition={{ duration: 0.2 }}
-      data-testid="job-card"
+      initial={{ opacity: 0, y: 20 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ delay: Math.min(delay, 0.4), duration: 0.4 }}
       onClick={() => onClick(job)}
-      className={`group rounded-[2.5rem] overflow-hidden cursor-pointer transition-[box-shadow,border-color,transform] duration-200 active:scale-[0.98] flex flex-col h-full bg-white dark:bg-[#0f172a] border border-slate-100 dark:border-slate-800 diwani-neon-card
+      className={`group rounded-[2.5rem] overflow-hidden cursor-pointer transition-all duration-700 active:scale-[0.98] flex flex-col h-full bg-white dark:bg-[#0f172a] border border-slate-100 dark:border-slate-800 diwani-neon-card
         ${isActive 
-          ? 'shadow-[0_15px_40px_rgba(0,0,0,0.03)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.3)] hover:shadow-[0_20px_50px_rgba(10,102,194,0.12)] dark:hover:shadow-[0_20px_50px_rgba(10,102,194,0.25)] hover:-translate-y-1'
+          ? 'shadow-[0_15px_40px_rgba(0,0,0,0.03)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.3)] hover:shadow-[0_40px_80px_rgba(10,102,194,0.15)] hover:-translate-y-2' 
           : 'opacity-75 hover:opacity-100 shadow-sm'
         }`}
     >
       {/* Top Section: Cover */}
       <div className="relative h-32 shrink-0 overflow-hidden">
-        {coverUrl ? (
-          <img
-            src={coverUrl}
-            alt="Cover"
-            className={`w-full h-full object-cover transition-transform duration-500 group-hover:scale-105 ${!isActive ? 'grayscale-[60%]' : ''}`}
-          />
-        ) : (
-          <div className={`w-full h-full bg-gradient-to-br from-[#0a66c2] via-[#5b4db7] to-[#172554] ${!isActive ? 'grayscale-[60%]' : ''}`}>
-            <div className="w-full h-full flex items-center justify-center text-white/15">
-              <Briefcase size={72} strokeWidth={1.2} />
-            </div>
-          </div>
-        )}
+        <img 
+          src={coverUrl} 
+          alt="Cover" 
+          className={`w-full h-full object-cover transition-transform duration-1000 group-hover:scale-110 ${!isActive ? 'grayscale-[60%]' : ''}`}
+        />
         <div className="absolute inset-0 bg-gradient-to-t from-[#0f172a] via-black/20 to-transparent opacity-80" />
         
         {/* Status Badge — prominently placed */}

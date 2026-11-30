@@ -21,28 +21,14 @@
  *    └─ [background] compact Base64 fallback for small files
  */
 
-import { Capacitor } from '@capacitor/core';
-import type { MediaResult, Photo } from '@capacitor/camera';
 import { supabase } from '../supabase';
 import { generateUUID } from '../security/distributedId';
-import { snapshotFile, resolveMimeType, validateFile } from './imageService';
+import { snapshotFile, resolveMimeType } from './imageService';
 import { cvService } from './cvService';
-import { withTimeout } from '../utils/withTimeout';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
-export type UploadType =
-  | 'avatar'
-  | 'cover'
-  | 'cv'
-  | 'post-image'
-  | 'post-video'
-  | 'job-image'
-  | 'chat-image'
-  | 'chat-video'
-  | 'group-avatar'
-  | 'group-image'
-  | 'group-video';
+export type UploadType = 'avatar' | 'cover' | 'cv' | 'post-image' | 'post-video';
 
 export interface UploadProgressEvent {
   type: UploadType;
@@ -69,123 +55,16 @@ const IMAGE_MAX_DIM = 1000;   // px
 const IMAGE_QUALITY = 0.82;
 const THUMB_MAX_DIM = 400;    // px – compact Base64 thumbnail (crisp on mobile retina)
 const THUMB_QUALITY = 0.75;
-const UPLOAD_TIMEOUT = 20_000;
+const UPLOAD_TIMEOUT = 8_000; // ⚡ 8s max per bucket attempt — فائق السرعة ويمنع التعليق
 
-const MEDIA_BUCKETS: Record<string, string[]> = {
+const IMAGE_BUCKETS: Record<string, string[]> = {
   avatar: ['profiles', 'images'],
   cover: ['images', 'profiles'],
   'post-image': ['images', 'profiles'],
-  'post-video': ['videos'],
-  'job-image': ['job-images', 'images'],
-  'chat-image': ['images'],
-  'chat-video': ['videos'],
-  'group-avatar': ['profiles', 'images'],
-  'group-image': ['images'],
-  'group-video': ['videos'],
+  'post-video': ['images', 'profiles'],
 };
 
-function isVideoType(type: UploadType): boolean {
-  return type.endsWith('-video');
-}
-
-export function isVideoFile(file: File): boolean {
-  const mime = (file.type || '').toLowerCase();
-  if (mime.startsWith('video/')) return true;
-  if (mime && mime !== 'application/octet-stream') return false;
-  return /\.(mp4|mov|webm)$/i.test(file.name || '');
-}
-
-function requiresStorage(type: UploadType): boolean {
-  return type === 'post-image' || type === 'job-image' || type === 'chat-image' || type === 'group-image' || isVideoType(type);
-}
-
-function validateUploadFile(file: File, type: UploadType): void {
-  if (!file || file.size === 0) throw new Error('الملف فارغ أو تعذرت قراءته');
-  if (type !== 'cv' && !isVideoType(type)) {
-    const validation = validateFile(file, 'image');
-    if (!validation.valid) throw new Error(validation.error || 'الملف غير صالح');
-  }
-  if (isVideoType(type)) {
-    const extension = (file.name || '').split('.').pop()?.toLowerCase();
-    const mime = (file.type || '').toLowerCase();
-    const supportedMime = ['video/mp4', 'video/quicktime', 'video/webm'].includes(mime);
-    const supportedExtension = ['mp4', 'mov', 'webm'].includes(extension || '');
-    const typelessVideo = (!mime || mime === 'application/octet-stream') && supportedExtension;
-    if (!supportedMime && !typelessVideo) throw new Error('صيغة الفيديو غير مدعومة');
-    if (file.size > 50 * 1024 * 1024) {
-      throw new Error('حجم الفيديو كبير جداً. الحد الأقصى 50 ميغابايت');
-    }
-  }
-}
-
 // ── Internal helpers ─────────────────────────────────────────────────────────
-
-function fileFromBase64Photo(photo: Photo): File {
-  if (!photo.base64String) throw new Error('لم تُرجع مكتبة الصور بيانات الصورة');
-  const binary = atob(photo.base64String);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-  if (!bytes.length) throw new Error('الصورة المختارة فارغة');
-
-  const rawFormat = (photo.format || 'jpeg').toLowerCase().replace('jpeg', 'jpg');
-  const format = /^[a-z0-9]{2,5}$/.test(rawFormat) ? rawFormat : 'jpg';
-  const mime = format === 'jpg' ? 'image/jpeg' : `image/${format}`;
-  const file = new File([bytes], `photo_${Date.now()}.${format}`, {
-    type: mime,
-    lastModified: Date.now(),
-  });
-  (file as any).__isSnapshot = true;
-  return file;
-}
-
-async function readNativeMedia(photo: MediaResult, expectImage: boolean): Promise<Blob> {
-  const expectedType = expectImage ? 'image/' : 'video/';
-  let lastError: unknown = null;
-
-  if (photo.webPath) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8_000);
-    try {
-      const response = await fetch(photo.webPath, { signal: controller.signal });
-      if (!response.ok) throw new Error(`تعذر قراءة الملف (${response.status})`);
-      const blob = await response.blob();
-      const hasUsableType = !blob.type || blob.type === 'application/octet-stream' || blob.type.startsWith(expectedType);
-      if (!blob.size || !hasUsableType) throw new Error('ملف الوسائط فارغ أو غير صالح');
-      return blob;
-    } catch (error) {
-      lastError = error;
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
-  if (photo.uri) {
-    try {
-      const { Filesystem } = await import('@capacitor/filesystem');
-      const path = photo.uri.replace(/^file:\/\//, '');
-      const { data } = await withTimeout(Filesystem.readFile({ path }), 20_000, 'قراءة الملف من الجهاز');
-      if (typeof data !== 'string') throw new Error('تعذر قراءة الملف من الجهاز');
-      const base64 = data.includes(',') ? data.split(',').pop()! : data;
-      const binary = atob(base64);
-      const bytes = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-      if (!bytes.length) throw new Error('ملف الوسائط فارغ');
-      const format = (photo.metadata?.format || '').toLowerCase().replace('jpeg', 'jpg');
-      const mime = format === 'png' ? 'image/png'
-        : format === 'webp' ? 'image/webp'
-          : format === 'gif' ? 'image/gif'
-            : format === 'heic' ? 'image/heic'
-              : format === 'heif' ? 'image/heif'
-                : format === 'mp4' || format === 'mov' ? `video/${format}`
-                  : expectImage ? 'image/jpeg' : 'video/mp4';
-      return new Blob([bytes], { type: mime });
-    } catch (error) {
-      lastError = error;
-    }
-  }
-
-  throw lastError instanceof Error ? lastError : new Error('مسار الملف غير متاح على هذا الجهاز');
-}
 
 /** Convert HEIC/HEIF to JPEG if needed (iOS Safari / Camera) */
 async function convertHeicIfNeeded(file: File): Promise<File> {
@@ -195,20 +74,15 @@ async function convertHeicIfNeeded(file: File): Promise<File> {
   try {
     const heic2anyModule = await import('heic2any');
     const heic2any = heic2anyModule.default || heic2anyModule;
-    const converted = await withTimeout(
-      heic2any({ blob: file, toType: 'image/jpeg', quality: 0.85 }),
-      15_000,
-      'تحويل صورة HEIC'
-    );
+    const converted = await heic2any({ blob: file, toType: 'image/jpeg', quality: 0.85 });
     const blob = Array.isArray(converted) ? converted[0] : converted;
-    if (!blob || blob.size === 0) throw new Error('ملف HEIC المحول فارغ');
     const newName = (file.name || 'photo').replace(/\.(heic|heif)$/i, '.jpg');
     const out = new File([blob], newName, { type: 'image/jpeg', lastModified: Date.now() });
     (out as any).__isSnapshot = true;
     return out;
   } catch (err) {
-    console.error('[mobileUpload] HEIC conversion failed:', err);
-    throw new Error('تعذر تحويل صورة HEIC، يرجى اختيارها كصورة JPEG');
+    console.warn('[mobileUpload] HEIC conversion warning:', err);
+    return file;
   }
 }
 
@@ -323,22 +197,6 @@ async function toCompactBase64(file: File, type: UploadType = 'avatar'): Promise
   }
 }
 
-async function requireOwnerSession(userId: string): Promise<void> {
-  const { data: { session }, error } = await supabase.auth.getSession();
-  if (error || !session?.user) {
-    throw new Error('انتهت جلسة الدخول، يرجى تسجيل الدخول مجدداً قبل رفع الملف');
-  }
-  if (session.user.id !== userId) {
-    throw new Error('حساب الدخول لا يطابق صاحب الملف');
-  }
-  if ((session.expires_at || 0) * 1000 - Date.now() < 120_000) {
-    const { data: refreshed, error: refreshError } = await supabase.auth.refreshSession();
-    if (refreshError || refreshed.session?.user.id !== userId) {
-      throw new Error('تعذر تجديد جلسة الدخول، يرجى تسجيل الدخول مجدداً');
-    }
-  }
-}
-
 /** Upload a file to Supabase Storage with multi-bucket retry */
 async function uploadToStorage(
   file: File,
@@ -349,17 +207,13 @@ async function uploadToStorage(
   const uuid = generateUUID();
   let ext = file.name ? file.name.split('.').pop()?.toLowerCase() || 'jpg' : 'jpg';
   // If ext has no dot or is invalid (e.g. Android URI "image:12345" or "blob")
-  if (!['jpg', 'jpeg', 'png', 'webp', 'gif', 'heic', 'heif', 'mp4', 'mov', 'webm'].includes(ext)) {
-    ext = contentType.includes('png') ? 'png'
-      : contentType.includes('webp') ? 'webp'
-        : contentType.includes('mp4') ? 'mp4'
-          : contentType.includes('quicktime') ? 'mov'
-            : contentType.includes('webm') ? 'webm'
-              : 'jpg';
+  if (!['jpg', 'jpeg', 'png', 'webp', 'gif', 'heic', 'heif'].includes(ext)) {
+    ext = contentType.includes('png') ? 'png' : contentType.includes('webp') ? 'webp' : 'jpg';
   }
   const fileName = `${userId}/${uuid}.${ext}`;
 
-  await requireOwnerSession(userId);
+  // Non-blocking background session refresh
+  supabase.auth.getSession().catch(() => {});
 
   // Fast bucket upload (3s max per bucket) with immediate Base64 fallback on failure
   const targetBuckets = buckets.slice(0, 2);
@@ -369,11 +223,11 @@ async function uploadToStorage(
         .from(bucket)
         .upload(fileName, file, { contentType, upsert: true, cacheControl: '3600' });
 
-      const { error } = await withTimeout(
-        uploadPromise,
-        UPLOAD_TIMEOUT,
-        `Storage upload – bucket: ${bucket}`
+      const timeoutPromise = new Promise<{ data: any; error: any }>((_, reject) =>
+        setTimeout(() => reject(new Error(`Storage timeout – bucket: ${bucket}`)), UPLOAD_TIMEOUT)
       );
+
+      const { error } = await Promise.race([uploadPromise, timeoutPromise]);
 
       if (!error) {
         const { data } = supabase.storage.from(bucket).getPublicUrl(fileName);
@@ -389,68 +243,6 @@ async function uploadToStorage(
     }
   }
   return null;
-}
-
-async function uploadPreparedFile(
-  type: UploadType,
-  rawFile: File,
-  userId: string,
-  userContext?: { name?: string; email?: string },
-  emit?: ProgressCallback
-): Promise<string> {
-  validateUploadFile(rawFile, type);
-  const workingFile = await snapshotFile(rawFile);
-
-  if (type === 'cv') {
-    await requireOwnerSession(userId);
-    emit?.({ type, phase: 'uploading', percent: 40 });
-    const { data: url, error } = await cvService.uploadCV(userId, workingFile, userContext);
-    if (error || !url) throw error || new Error('CV upload failed');
-    emit?.({ type, phase: 'done', percent: 100, url });
-    return url;
-  }
-
-  const isVideo = isVideoType(type);
-  const contentType = workingFile.type || resolveMimeType(workingFile) || (isVideo ? 'video/mp4' : 'image/jpeg');
-  if (isVideo && !contentType.startsWith('video/')) {
-    throw new Error('صيغة الفيديو غير مدعومة');
-  }
-  if (!isVideo && !contentType.startsWith('image/')) {
-    throw new Error('صيغة الصورة غير مدعومة');
-  }
-
-  let uploadFile = workingFile;
-  if (!isVideo) {
-    const targetDim = type === 'avatar' || type === 'group-avatar' ? 400 : type === 'cover' ? 1200 : IMAGE_MAX_DIM;
-    const targetQuality = type === 'avatar' || type === 'group-avatar' ? 0.85 : type === 'cover' ? 0.82 : IMAGE_QUALITY;
-    const isHeic = /heic|heif/i.test(contentType) || /\.(heic|heif)$/i.test(workingFile.name || '');
-    if (!(workingFile as any).__isCompressed || isHeic || type === 'avatar' || type === 'group-avatar' || type === 'cover' || workingFile.size > 300 * 1024) {
-      emit?.({ type, phase: 'compressing', percent: 30 });
-      uploadFile = await compressImageFile(workingFile, targetDim, targetQuality);
-    }
-  }
-
-  emit?.({ type, phase: 'uploading', percent: 50 });
-  const storageUrl = await uploadToStorage(
-    uploadFile,
-    userId,
-    MEDIA_BUCKETS[type] ?? ['images'],
-    uploadFile.type || contentType
-  );
-  if (storageUrl) {
-    emit?.({ type, phase: 'done', percent: 100, url: storageUrl });
-    return storageUrl;
-  }
-
-  if (requiresStorage(type)) {
-    throw new Error(`فشل رفع ${isVideo ? 'الفيديو' : 'الصورة'} إلى التخزين، يرجى التحقق من الاتصال والمحاولة مجدداً`);
-  }
-
-  emit?.({ type, phase: 'uploading', percent: 75 });
-  const base64 = await toCompactBase64(uploadFile, type);
-  if (!base64) throw new Error('تعذر تجهيز الملف للرفع');
-  emit?.({ type, phase: 'done', percent: 100, url: base64 });
-  return base64;
 }
 
 // ── Native / Web file picker ─────────────────────────────────────────────────
@@ -473,60 +265,43 @@ function isWebView(): boolean {
 }
 
 async function pickFile(type: UploadType): Promise<File | null> {
-  const isImage = type !== 'cv' && !isVideoType(type);
+  const isImage = type !== 'cv';
+  // Accept all common image formats including HEIC/HEIF from iPhone
   const imageAccept = 'image/*,image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif';
-  const videoAccept = 'video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm';
   const docAccept = '.pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-  const accept = isVideoType(type) ? videoAccept : isImage ? imageAccept : docAccept;
+  const accept = isImage ? imageAccept : docAccept;
 
   // ── 1. Native Capacitor Camera / Gallery (تطبيق هجين) ─────────────────────
-  if ((isImage || isVideoType(type)) && Capacitor.isNativePlatform()) {
+  if (isImage && typeof (window as any)?.Capacitor !== 'undefined' && (window as any).Capacitor.isNativePlatform()) {
     try {
-      const { Camera, CameraResultType, CameraSource, MediaTypeSelection } = await import('@capacitor/camera');
-
-      if (!isVideoType(type)) {
-        const photo = await Camera.getPhoto({
-          source: CameraSource.Photos,
-          resultType: CameraResultType.Base64,
-          quality: 85,
-          width: 1600,
-          height: 1600,
-          allowEditing: false,
-        });
-        const file = fileFromBase64Photo(photo);
-        (file as any).__webPath = photo.webPath;
-        return file;
-      }
-
-      const { results } = await Camera.chooseFromGallery({
-        mediaType: MediaTypeSelection.All,
-        includeMetadata: true,
+      const { Camera, CameraSource, CameraResultType } = await import('@capacitor/camera');
+      // CameraResultType.Uri: استرجاع مسار محلي فوري (10ms) بدون قراءة Base64 ضخمة تجمد الهاتف
+      const photo = await Camera.getPhoto({
+        quality: 80,
+        allowEditing: false,
+        resultType: CameraResultType.Uri,
+        source: CameraSource.Prompt,
       });
-      const photo = results[0];
-      if (!photo) return null;
+      if (!photo?.webPath) return null; // ألغى المستخدم
 
-      const blob = await withTimeout(readNativeMedia(photo, false), 30_000, 'قراءة الملف من الجهاز');
-      const blobSubtype = blob.type.startsWith('video/') ? blob.type.split('/')[1] : '';
-      const pathExtension = (photo.uri || photo.webPath || '').split('?')[0].split('.').pop()?.toLowerCase() || '';
-      const rawFormat = (photo.metadata?.format || blobSubtype || pathExtension || 'mp4')
-        .toLowerCase()
-        .replace(/^\./, '');
-      const format = /^[a-z0-9]{2,5}$/.test(rawFormat) ? rawFormat : 'mp4';
-      const mime = blob.type.startsWith('video/') ? blob.type : `video/${format}`;
-      const file = new File([blob], `video_${Date.now()}.${format}`, {
+      // قراءة البايتات عبر محرك المتصفح الداخلي C++ في أقل من 15ms بدون حلقات تكرارية في JS
+      const res = await fetch(photo.webPath);
+      const blob = await res.blob();
+      const ext = (photo.format || 'jpg').replace('jpeg', 'jpg');
+      const mime = `image/${ext === 'jpg' ? 'jpeg' : ext}`;
+      const f = new File([blob], `photo_${Date.now()}.${ext}`, {
         type: mime,
         lastModified: Date.now(),
       });
-      (file as any).__isSnapshot = true;
-      (file as any).__webPath = photo.webPath;
-      return file;
+      (f as any).__isSnapshot = true;
+      (f as any).__webPath = photo.webPath;
+      return f;
     } catch (e: any) {
-      const msg = String(e?.message || '').toLowerCase();
-      if (msg.includes('cancel') || msg.includes('dismiss') || msg.includes('no image')) return null;
-      if (msg.includes('permission') || msg.includes('denied')) {
-        throw new Error('اسمح بالوصول إلى مكتبة الصور من إعدادات الهاتف');
-      }
-      throw new Error(e instanceof Error && e.message ? e.message : 'تعذر اختيار الصورة من الهاتف');
+      // "User cancelled" ليس خطأً حقيقياً
+      const msg = e?.message?.toLowerCase() ?? '';
+      if (msg.includes('cancel') || msg.includes('dismissed') || msg.includes('no image')) return null;
+      console.warn('[mobileUpload] Native picker failed, falling back to web <input>:', e);
+      // تابع إلى مسار الويب كبديل
     }
   }
 
@@ -641,15 +416,70 @@ export const mobileUploadService = {
     }
     emit({ type, phase: 'compressing', percent: 20, preview: preview ?? undefined });
 
+    // 3. Background upload promise — الـ snapshot والضغط والرفع كلها في الخلفية
     const uploadPromise = (async (): Promise<string> => {
       try {
-        return await uploadPreparedFile(type, rawFile, userId, userContext, emit);
+        // ✅ نعمل الـ snapshot في الخلفية بدون تعليق الواجهة
+        let workingFile: File;
+        try {
+          workingFile = await snapshotFile(rawFile);
+        } catch {
+          workingFile = rawFile;
+        }
+        // 4a. CV documents → delegate to cvService (has its own multi-bucket logic)
+        if (type === 'cv') {
+          emit({ type, phase: 'uploading', percent: 40 });
+          const { data: url, error } = await cvService.uploadCV(userId, workingFile, userContext);
+          if (error || !url) throw error || new Error('CV upload failed');
+          emit({ type, phase: 'done', percent: 100, url });
+          return url;
+        }
+
+        // 4b. Images (avatar / cover / post-image)
+        const isImageType = type !== 'post-video';
+        const targetDim = type === 'avatar' ? 400 : (type === 'cover' ? 1200 : IMAGE_MAX_DIM);
+        const targetQuality = type === 'avatar' ? 0.85 : (type === 'cover' ? 0.82 : IMAGE_QUALITY);
+
+        // Compress and normalize to JPEG
+        let uploadFile = workingFile;
+        if (isImageType) {
+          const isHeic = (workingFile.type && (workingFile.type.includes('heic') || workingFile.type.includes('heif'))) ||
+                         (workingFile.name && /\.(heic|heif)$/i.test(workingFile.name));
+          if (!(workingFile as any).__isCompressed || isHeic || type === 'avatar' || type === 'cover' || workingFile.size > 300 * 1024) {
+            emit({ type, phase: 'compressing', percent: 30 });
+            uploadFile = await compressImageFile(workingFile, targetDim, targetQuality);
+          }
+        }
+        const contentType = uploadFile.type || resolveMimeType(uploadFile) || 'image/jpeg';
+
+        emit({ type, phase: 'uploading', percent: 50 });
+
+        // Strategy 1: Supabase Storage (multi-bucket)
+        const buckets = IMAGE_BUCKETS[type] ?? ['profiles'];
+        const storageUrl = await uploadToStorage(uploadFile, userId, buckets, contentType);
+
+        if (storageUrl) {
+          // Revoke the temporary ObjectURL now that we have a permanent URL
+          if (preview) { try { URL.revokeObjectURL(preview); } catch { } }
+          emit({ type, phase: 'done', percent: 100, url: storageUrl });
+          return storageUrl;
+        }
+
+        // Strategy 2: Compact Base64 thumbnail in DB (WhatsApp compressed preview fallback)
+        console.warn('[mobileUpload] Storage failed → compact Base64 fallback');
+        emit({ type, phase: 'uploading', percent: 75 });
+        const b64 = await toCompactBase64(uploadFile, type);
+        if (b64) {
+          if (preview) { try { URL.revokeObjectURL(preview); } catch { } }
+          emit({ type, phase: 'done', percent: 100, url: b64 });
+          return b64;
+        }
+
+        throw new Error('All upload strategies failed');
       } catch (err: any) {
         if (preview) { try { URL.revokeObjectURL(preview); } catch { } }
         emit({ type, phase: 'error', percent: 0, error: err?.message });
         throw err;
-      } finally {
-        if (preview) { setTimeout(() => { try { URL.revokeObjectURL(preview); } catch { } }, 10000); }
       }
     })();
 
@@ -671,7 +501,6 @@ export const mobileUploadService = {
   ): Promise<{ preview: string | null; uploadPromise: Promise<string> }> {
     const { onProgress, userContext } = opts ?? {};
     const emit = (ev: UploadProgressEvent) => onProgress?.(ev);
-    validateUploadFile(file, type);
 
     emit({ type, phase: 'reading', percent: 5 });
 
@@ -685,13 +514,55 @@ export const mobileUploadService = {
 
     const uploadPromise = (async (): Promise<string> => {
       try {
-        return await uploadPreparedFile(type, file, userId, userContext, emit);
+        let workingFile: File;
+        try { workingFile = await snapshotFile(file); }
+        catch { workingFile = file; }
+        if (type === 'cv') {
+          emit({ type, phase: 'uploading', percent: 40 });
+          const { data: url, error } = await cvService.uploadCV(userId, workingFile, userContext);
+          if (error || !url) throw error || new Error('CV upload failed');
+          emit({ type, phase: 'done', percent: 100, url });
+          return url;
+        }
+
+        const isImageType = type !== 'post-video';
+        const targetDim = type === 'avatar' ? 400 : (type === 'cover' ? 1200 : IMAGE_MAX_DIM);
+        const targetQuality = type === 'avatar' ? 0.85 : (type === 'cover' ? 0.82 : IMAGE_QUALITY);
+
+        let uploadFile = workingFile;
+        if (isImageType) {
+          const isHeic = (workingFile.type && (workingFile.type.includes('heic') || workingFile.type.includes('heif'))) ||
+                         (workingFile.name && /\.(heic|heif)$/i.test(workingFile.name));
+          if (!(workingFile as any).__isCompressed || isHeic || type === 'avatar' || type === 'cover' || workingFile.size > 300 * 1024) {
+            emit({ type, phase: 'compressing', percent: 30 });
+            uploadFile = await compressImageFile(workingFile, targetDim, targetQuality);
+          }
+        }
+        const contentType = uploadFile.type || resolveMimeType(uploadFile) || 'image/jpeg';
+
+        emit({ type, phase: 'uploading', percent: 50 });
+        const buckets = IMAGE_BUCKETS[type] ?? ['profiles'];
+        const storageUrl = await uploadToStorage(uploadFile, userId, buckets, contentType);
+
+        if (storageUrl) {
+          if (preview) { setTimeout(() => { try { URL.revokeObjectURL(preview); } catch { } }, 10000); }
+          emit({ type, phase: 'done', percent: 100, url: storageUrl });
+          return storageUrl;
+        }
+
+        emit({ type, phase: 'uploading', percent: 75 });
+        const b64 = await toCompactBase64(uploadFile, type);
+        if (b64) {
+          if (preview) { setTimeout(() => { try { URL.revokeObjectURL(preview); } catch { } }, 10000); }
+          emit({ type, phase: 'done', percent: 100, url: b64 });
+          return b64;
+        }
+
+        throw new Error('All upload strategies exhausted');
       } catch (err: any) {
         if (preview) { try { URL.revokeObjectURL(preview); } catch { } }
         emit({ type, phase: 'error', percent: 0, error: err?.message });
         throw err;
-      } finally {
-        if (preview) { setTimeout(() => { try { URL.revokeObjectURL(preview); } catch { } }, 10000); }
       }
     })();
 

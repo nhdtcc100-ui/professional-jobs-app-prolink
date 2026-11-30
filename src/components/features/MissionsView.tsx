@@ -28,7 +28,6 @@ import {
 
 import { getJobCategory, isJobActive } from '../../lib/utils/jobCategoryUtils';
 import { withSessionRecovery } from '../../lib/services/sessionRecovery';
-import { networkService } from '../../lib/services/networkService';
 
 interface MissionsViewProps {
   jobs: Job[];
@@ -172,7 +171,7 @@ export function MissionsView({
     try {
       let incomingRes = await (supabase as any)
         .from('job_applications')
-        .select('*, jobs(title, company, description, requirements)')
+        .select('*, jobs(title, company, description, requirements), applicant:profiles!applicant_id(*)')
         .eq('employer_id', appUser.id)
         .order('created_at', { ascending: false });
 
@@ -196,12 +195,13 @@ export function MissionsView({
         const fetchedProfilesMap: Record<string, any> = {};
         if (missingProfileIds.length > 0) {
           try {
-            const profileResults = await Promise.all(
-              missingProfileIds.map(id => (supabase as any).rpc('prolink_get_profile', { p_user_id: id }))
-            );
-            profileResults.forEach(({ data: profile }: any) => {
-              if (profile?.id) fetchedProfilesMap[profile.id] = profile;
-            });
+            const { data: profs } = await (supabase as any)
+              .from('profiles')
+              .select('*')
+              .in('id', missingProfileIds);
+            if (Array.isArray(profs)) {
+              profs.forEach((p: any) => { if (p?.id) fetchedProfilesMap[p.id] = p; });
+            }
           } catch (_) {}
         }
 
@@ -330,14 +330,14 @@ export function MissionsView({
             [];
           const enrichedApplicantData = {
             ...rawData,
-            name: rawData.name || mergedSeekerCv.fullName || appUser.name || (appUser as any).fullName || '',
+            name: rawData.name || appUser.name || (appUser as any).fullName || '',
             avatar: rawData.avatar || appUser.avatar || '',
-            phone: rawData.phone || mergedSeekerCv.phone || appUser.phone || '',
-            email: rawData.email || mergedSeekerCv.email || appUser.email || '',
-            location: rawData.location || mergedSeekerCv.location || appUser.location || '',
-            title: rawData.title || mergedSeekerCv.title || appUser.title || (appUser as any).headline || '',
-            industry: rawData.industry || mergedSeekerCv.industry || appUser.industry || '',
-            bio: rawData.bio || mergedSeekerCv.summary || appUser.bio || '',
+            phone: rawData.phone || appUser.phone || '',
+            email: rawData.email || appUser.email || '',
+            location: rawData.location || appUser.location || '',
+            title: rawData.title || appUser.title || (appUser as any).headline || '',
+            industry: rawData.industry || appUser.industry || '',
+            bio: rawData.bio || appUser.bio || '',
             experience: rawData.experience || app.experience || mergedSeekerCv.experienceText || (appUser as any).experience || '',
             education: rawData.education || app.education || mergedSeekerCv.educationText || (appUser as any).education || '',
             skills: rawData.skills || app.skills || mergedSeekerCv.skills || appUser.skills || [],
@@ -765,15 +765,15 @@ export function MissionsView({
               ? `اعتذر ${userAccountName}${companyName ? ` من شركة ${companyName}` : ''} عن قبول طلب تقديمك لوظيفة "${jobTitle}". نتمنى لك التوفيق في الفرص القادمة ℹ️`
               : `قام ${userAccountName}${companyName ? ` من شركة ${companyName}` : ''} بإعادة طلبك لوظيفة "${jobTitle}" إلى قيد المراجعة والتدقيق 🔄`;
 
-          const notifRes = await networkService.sendNotification({
+          await (supabase.from('notifications') as any).insert([{
             user_id: applicantId,
+            to_id: applicantId,
             from_id: appUser.id,
             from_name: fullDisplayName,
             from_avatar: appUser.avatar || null,
             type: notifType,
             title: notifTitle,
             message: notifMessage,
-            target_id: appId,
             data: {
               application_id: appId,
               job_title: jobTitle,
@@ -784,9 +784,9 @@ export function MissionsView({
               target_tab: 'jobs',
               sub_tab: 'requests'
             },
+            read: false,
             created_at: new Date().toISOString()
-          });
-          if (notifRes.error) console.warn('Applicant notification warning:', notifRes.error);
+          }]);
         } catch (notifErr) {
           console.warn('Applicant notification warning:', notifErr);
         }
@@ -941,7 +941,7 @@ export function MissionsView({
       {/* ── JOBS TAB ── */}
       <AnimatePresence mode="wait">
         {mainTab === 'jobs' && (
-          <motion.div key="jobs" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} className="space-y-4">
+          <motion.div key="jobs" initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -10 }} className="space-y-4">
             {/* Sub-tabs (Tailored per User Role — Employer / Recruiter vs Job Seeker) */}
             {(() => {
               // ✅ Single source of truth — seekers always blocked
@@ -1065,11 +1065,12 @@ export function MissionsView({
                       <Briefcase className="mx-auto text-slate-200 mb-3" size={40} />
                       <p className="text-sm font-bold text-slate-400">لا توجد وظائف مطابقة</p>
                     </div>
-                  ) : filteredJobs.map(({ job, score }) => (
+                  ) : filteredJobs.map(({ job, score }, i) => (
                     <RecedeCard key={job.id}>
                       <JobCard
                         job={job}
                         onClick={handleOpenJobDetail}
+                        delay={Math.min(i * 0.02, 0.2)}
                         compact={filteredJobs.length >= 3}
                         matchScore={score > 0 ? score : calculateMatchScore(job.requirements || job.description || '')}
                         onEditJob={handleEditJob}
@@ -1122,7 +1123,7 @@ export function MissionsView({
 
             {activeSubTab === 'requests' && (
               appsLoading ? (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 w-full max-w-4xl mx-auto">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {[...Array(4)].map((_, i) => <SkeletonApplicationCard key={i} />)}
                 </div>
               ) : (

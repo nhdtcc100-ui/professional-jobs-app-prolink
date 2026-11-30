@@ -17,8 +17,6 @@ export function NavbarItem({ icon, label, active, onClick, onPointerDown, onMous
   return (
     <motion.button
       type="button"
-      aria-label={label}
-      title={label}
       whileTap={{ scale: 0.94 }}
       onClick={onClick}
       onPointerDown={onPointerDown}
