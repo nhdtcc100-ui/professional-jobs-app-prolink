@@ -386,6 +386,7 @@ VALUES
   ('profiles', 'profiles', true, 52428800, ARRAY['image/jpeg','image/png','image/webp','image/gif']),
   ('job-images', 'job-images', true, 52428800, ARRAY['image/jpeg','image/png','image/webp','image/gif']),
   ('profills', 'profills', true, 52428800, ARRAY['image/jpeg','image/png','image/webp','image/gif']),
+  ('videos', 'videos', true, 52428800, ARRAY['video/mp4','video/quicktime','video/webm']),
   ('applications', 'applications', false, 52428800, ARRAY['application/pdf','application/msword','application/vnd.openxmlformats-officedocument.wordprocessingml.document']),
   ('resumes', 'resumes', false, 52428800, ARRAY['application/pdf','application/msword','application/vnd.openxmlformats-officedocument.wordprocessingml.document'])
 ON CONFLICT (id) DO UPDATE SET
@@ -403,7 +404,7 @@ END $$;
 
 -- Public media buckets: world-readable (avatars, covers, post/job images).
 CREATE POLICY "prolink_storage_public_read" ON storage.objects
-  FOR SELECT USING (bucket_id IN ('images','profiles','job-images','profills'));
+  FOR SELECT USING (bucket_id IN ('images','profiles','job-images','profills','videos'));
 
 -- Private CV buckets: owner, admin, or a user who can see the related
 -- job_applications row (applicant / employer — enforced by that table's RLS).
@@ -425,14 +426,14 @@ CREATE POLICY "prolink_storage_private_read" ON storage.objects
 CREATE POLICY "prolink_storage_owner_insert" ON storage.objects
   FOR INSERT TO authenticated
   WITH CHECK (
-    bucket_id IN ('images','profiles','job-images','profills','resumes','applications')
+    bucket_id IN ('images','profiles','job-images','profills','videos','resumes','applications')
     AND ((storage.foldername(name))[1] = auth.uid()::text OR public.prolink_is_admin())
   );
 
 CREATE POLICY "prolink_storage_owner_update" ON storage.objects
   FOR UPDATE TO authenticated
   USING (
-    bucket_id IN ('images','profiles','job-images','profills','resumes','applications')
+    bucket_id IN ('images','profiles','job-images','profills','videos','resumes','applications')
     AND ((storage.foldername(name))[1] = auth.uid()::text OR owner = auth.uid() OR public.prolink_is_admin())
   )
   WITH CHECK (
@@ -442,7 +443,7 @@ CREATE POLICY "prolink_storage_owner_update" ON storage.objects
 CREATE POLICY "prolink_storage_owner_delete" ON storage.objects
   FOR DELETE TO authenticated
   USING (
-    bucket_id IN ('images','profiles','job-images','profills','resumes','applications')
+    bucket_id IN ('images','profiles','job-images','profills','videos','resumes','applications')
     AND ((storage.foldername(name))[1] = auth.uid()::text OR owner = auth.uid() OR public.prolink_is_admin())
   );
 

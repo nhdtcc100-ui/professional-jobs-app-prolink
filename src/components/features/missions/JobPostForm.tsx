@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   Briefcase, MapPin, DollarSign, Tag, Building2,
-  Send, Loader2, ChevronDown, AlignLeft, Edit3, CheckCircle, XCircle, Clock, AlertCircle, ArrowRight, Sparkles, X
+  Send, Loader2, ChevronDown, AlignLeft, Edit3, CheckCircle, XCircle, Clock, AlertCircle, ArrowRight, Sparkles, X, ImagePlus, Trash2
 } from 'lucide-react';
+import { mobileUploadService } from '../../../lib/services/mobileUploadService';
 import { validateField } from '../../../lib/security/inputValidator';
 import { JOB_CATEGORIES } from '../../../lib/utils/jobCategoryUtils';
 
@@ -43,6 +44,35 @@ export const JobPostForm: React.FC<JobPostFormProps> = ({
   formData, setFormData, onSubmit, isPosting, onClose, isEditing = false, appUser
 }) => {
   const [formErrors, setFormErrors] = useState<Record<string, string | null>>({});
+  const [isUploadingJobImage, setIsUploadingJobImage] = useState(false);
+  const [jobImagePreview, setJobImagePreview] = useState<string | null>(null);
+  const [jobImageError, setJobImageError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!formData.imageUrl && !isUploadingJobImage) setJobImagePreview(null);
+  }, [formData.imageUrl, isUploadingJobImage]);
+
+  const handleJobImageUpload = async () => {
+    if (!appUser?.id || isUploadingJobImage) return;
+    setIsUploadingJobImage(true);
+    setJobImageError(null);
+    let preview: string | null = null;
+    try {
+      const file = await mobileUploadService.pickFile('job-image');
+      if (!file) return;
+      const result = await mobileUploadService.uploadFile(file, 'job-image', appUser.id);
+      preview = result.preview;
+      if (preview) setJobImagePreview(preview);
+      const url = await result.uploadPromise;
+      if (!url) throw new Error('فشل رفع صورة الوظيفة');
+      setFormData((prev: any) => ({ ...prev, imageUrl: url }));
+    } catch (err: any) {
+      setJobImageError(err?.message || 'فشل رفع صورة الوظيفة');
+    } finally {
+      setIsUploadingJobImage(false);
+      if (preview) URL.revokeObjectURL(preview);
+    }
+  };
 
   const handleFieldChange = (fieldKey: keyof JobPostFormData, label: string, val: string) => {
     setFormData({ ...formData, [fieldKey]: val });
@@ -321,6 +351,48 @@ export const JobPostForm: React.FC<JobPostFormProps> = ({
           </div>
         </div>
 
+        {/* Job image upload */}
+        <div className="space-y-3">
+          <label className={labelClass}><ImagePlus size={12} className="text-blue-600" /> صورة الإعلان الوظيفي</label>
+          <div className="flex items-center gap-4 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/50">
+            {(formData.imageUrl || jobImagePreview) ? (
+              <img
+                src={formData.imageUrl || jobImagePreview || ''}
+                alt="معاينة صورة الوظيفة"
+                className="w-24 h-20 rounded-xl object-cover border border-slate-200 dark:border-slate-700"
+              />
+            ) : (
+              <div className="w-24 h-20 rounded-xl bg-blue-50 dark:bg-blue-950/40 text-blue-500 flex items-center justify-center">
+                <ImagePlus size={26} />
+              </div>
+            )}
+            <div className="flex-1 min-w-0 space-y-2">
+              <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400">اختر صورة واضحة تمثل الوظيفة أو الشركة.</p>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={handleJobImageUpload}
+                  disabled={isUploadingJobImage}
+                  className="px-3 py-2 rounded-xl bg-blue-600 text-white text-[11px] font-black disabled:opacity-50 flex items-center gap-1.5"
+                >
+                  {isUploadingJobImage ? <Loader2 size={13} className="animate-spin" /> : <ImagePlus size={13} />}
+                  {isUploadingJobImage ? 'جاري رفع الصورة...' : (formData.imageUrl ? 'استبدال الصورة' : 'اختيار صورة')}
+                </button>
+                {formData.imageUrl && !isUploadingJobImage && (
+                  <button
+                    type="button"
+                    onClick={() => setFormData((prev: any) => ({ ...prev, imageUrl: '' }))}
+                    className="px-3 py-2 rounded-xl bg-red-50 text-red-600 text-[11px] font-black flex items-center gap-1.5"
+                  >
+                    <Trash2 size={13} /> إزالة
+                  </button>
+                )}
+              </div>
+              {jobImageError && <p className="text-[10px] font-bold text-red-500">{jobImageError}</p>}
+            </div>
+          </div>
+        </div>
+
         {/* Section 5: Availability Status Toggle */}
         <div className={`flex items-center justify-between gap-3 p-4 md:p-5 rounded-2xl md:rounded-3xl border transition-colors ${
           formData.is_active
@@ -415,9 +487,9 @@ export const JobPostForm: React.FC<JobPostFormProps> = ({
         <button
           type="button"
           onClick={onSubmit}
-          disabled={isPosting || hasAnyError}
+          disabled={isPosting || isUploadingJobImage || hasAnyError}
           className={`flex-[2] py-3.5 md:py-4 rounded-2xl font-black text-xs md:text-sm flex items-center justify-center gap-2.5 transition-all shadow-lg active:scale-[0.98] cursor-pointer ${
-            isPosting || hasAnyError
+            isPosting || isUploadingJobImage || hasAnyError
               ? 'bg-slate-200 dark:bg-slate-700 text-slate-400 dark:text-slate-500 cursor-not-allowed shadow-none'
               : 'bg-gradient-to-r from-[#0a66c2] via-[#0052a3] to-[#003d7a] hover:brightness-110 text-white shadow-blue-500/25 hover:shadow-blue-500/40'
           }`}

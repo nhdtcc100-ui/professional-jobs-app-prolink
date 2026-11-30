@@ -12,9 +12,8 @@ import {
   Shield, Wrench, ArrowRight, Sparkles, ArrowLeftRight, Clock
 } from 'lucide-react';
 import { DEFAULT_NEWS_PLACEHOLDER, handleImageError } from '../../../lib/utils/placeholders';
-import { supabase, SUPABASE_URL, SUPABASE_ANON_KEY, AUTH_STORAGE_KEY, LEGACY_AUTH_STORAGE_KEY } from '../../../lib/supabase';
+import { supabase, SUPABASE_URL, SUPABASE_ANON_KEY, AUTH_STORAGE_KEY } from '../../../lib/supabase';
 import { profileService } from '../../../lib/services/profileService';
-import { cvService } from '../../../lib/services/cvService';
 import { mobileUploadService } from '../../../lib/services/mobileUploadService';
 import { AppUser, Post, Job } from '../../../types';
 import { isUserAdmin } from '../../../lib/utils/roleUtils';
@@ -228,8 +227,6 @@ export function ModernProfileView({
   const [isUploadingCover, setIsUploadingCover] = useState(false);
 
   // ─── CV State ────────────────────────────────────────────────────────────────
-  const [pendingCVFile, setPendingCVFile] = useState<File | null>(null);
-  const [pendingCVName, setPendingCVName] = useState<string | null>(null);
   const [cvUploadProgress, setCvUploadProgress] = useState(0);
   const [cvDownloading, setCvDownloading] = useState(false);
 
@@ -237,6 +234,7 @@ export function ModernProfileView({
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const coverInputRef = useRef<HTMLInputElement>(null);
   const cvInputRef = useRef<HTMLInputElement>(null);
+  const cvUploadLockRef = useRef(false);
 
   // ─── Profile Tabs & Posts State ──────────────────────────────────────────────
   const [activeProfileTab, setActiveProfileTab] = useState<'info' | 'posts'>('info');
@@ -341,23 +339,13 @@ export function ModernProfileView({
 
   // ─── تحميل السيرة الذاتية بأمان وتنزيلها كملف بدون فضح روابط قواعد البيانات ────
   const handleDownloadCV = async () => {
-    if (!isAdmin) {
-      notify('ملفات السير الذاتية المرفوعة مخصصة للإدارة فقط 🛡️', 'warning');
+    if (!isMe && !isAdmin) {
+      notify('لا تملك صلاحية تحميل هذا الملف 🛡️', 'warning');
       return;
     }
-    if (!cvUrl && !pendingCVFile) return;
+    if (!cvUrl) return;
     try {
       setCvDownloading(true);
-      if (pendingCVFile) {
-        const u = URL.createObjectURL(pendingCVFile);
-        const a = document.createElement('a');
-        a.href = u;
-        a.download = pendingCVFile.name || 'CV.pdf';
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(u), 4000);
-        addToast('✅ بدأ تحميل الملف', 'success');
-        return;
-      }
 
       // محاولة استخراج الرابط الموقّع إن وجد
       let storagePath = '';
@@ -421,162 +409,6 @@ export function ModernProfileView({
       ),
     ]);
 
-  // ─── Direct Client-to-Supabase Mobile Upload ─────────────────────────────────
-  const handleMobileDirectUpload = async (
-    file: File,
-    fileCategory: 'avatar' | 'cover' | 'cv',
-    userId: string
-  ): Promise<string> => {
-    const supabaseUrl = SUPABASE_URL;
-
-    // فحص أن حجم الملف أكبر من صفر
-    if (!file || file.size === 0) {
-      throw new Error('عذراً، يبدو أن الملف فارغ أو تعذر على المتصفح قراءته من الموبايل. جرب اختيار ملف آخر.');
-    }
-
-    // 1. تجميد فوري لمحتوى الملف في الذاكرة RAM عبر ArrayBuffer مع مهلة أمان
-    let buffer: ArrayBuffer;
-    try {
-      if ((file as any)._ab) {
-        buffer = (file as any)._ab;
-      } else {
-        buffer = await withTimeout(file.arrayBuffer(), 8000, 'قراءة محتوى الملف إلى RAM');
-      }
-    } catch (err: any) {
-      throw new Error(`تعذر قراءة بايتات الملف في ذاكرة الهاتف: ${err?.message || err}`);
-    }
-
-    if (!buffer || buffer.byteLength === 0) {
-      throw new Error('تعذر قراءة بايتات الملف في ذاكرة الهاتف (0 بايت).');
-    }
-
-    // 2. Ensure an authenticated session (Storage RLS requires the owner's JWT)
-    try { await withTimeout(supabase.auth.getSession(), 3000, 'فحص الجلسة'); } catch {}
-
-    // 3. Safe extension + bucket + owner-scoped path (foldername[1] = auth.uid())
-    const rawExt = (file.name || '').split('.').pop()?.toLowerCase() || (fileCategory === 'cv' ? 'pdf' : 'jpg');
-    const safeExt = ['jpg', 'jpeg', 'png', 'webp', 'pdf', 'doc', 'docx'].includes(rawExt)
-      ? rawExt
-      : (fileCategory === 'cv' ? 'pdf' : 'jpg');
-
-    const bucketName = fileCategory === 'cv' ? 'resumes' : 'profiles';
-    const fileName = `${userId}/${fileCategory}_${Date.now()}.${safeExt}`;
-    const contentType = file.type || (fileCategory === 'cv' ? 'application/pdf' : 'image/jpeg');
-
-    // 4. Authenticated SDK upload (no anon-key fallback — it would violate RLS)
-    const { error: upErr } = await withTimeout(
-      supabase.storage.from(bucketName).upload(fileName, file, { contentType, upsert: true, cacheControl: '3600' }),
-      20000,
-      'رفع الملف إلى التخزين'
-    );
-    if (upErr) {
-      throw new Error(`تعذر الرفع إلى Supabase: ${upErr.message}`);
-    }
-
-    // Stable storage reference; cv.ts re-signs it for private buckets on open.
-    return `${supabaseUrl}/storage/v1/object/public/${bucketName}/${fileName}?v=${Date.now()}`;
-  };
-
-  // ─── Direct REST Database Update (تجاوز أقفال supabase-js وحفظ التعديل في 100ms) ───
-  const updateProfileDbFieldDirect = async (
-    userId: string,
-    field: 'avatar' | 'cover' | 'cv' | 'role',
-    value: string
-  ): Promise<{ status: number; duration: number }> => {
-    const supabaseUrl = SUPABASE_URL;
-    const supabaseAnonKey = SUPABASE_ANON_KEY;
-
-    // 1. أخذ التوكن فورياً وبشكل متزامن من localStorage دون انتظار أي قفل
-    let token = supabaseAnonKey;
-    try {
-      const raw = localStorage.getItem(AUTH_STORAGE_KEY) ||
-                  localStorage.getItem(LEGACY_AUTH_STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        token = parsed?.access_token || parsed?.currentSession?.access_token || supabaseAnonKey;
-      }
-    } catch (_) {}
-
-    const colName = field === 'cv' ? 'cv_url' : (field === 'avatar' || field === 'cover' ? `${field}_url` : field);
-    const payload: Record<string, any> = {
-      [colName]: value,
-      updated_at: new Date().toISOString(),
-    };
-
-    const updateUrl = `${supabaseUrl}/rest/v1/profiles?id=eq.${userId}`;
-    const t0 = performance.now();
-
-    // 2. إرسال طلب REST خام فائق السرعة — return=representation لاكتشاف 0 صفوف
-    let res = await withTimeout(
-      fetch(updateUrl, {
-        method: 'PATCH',
-        headers: {
-          'apikey': supabaseAnonKey,
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json',
-          'Prefer': 'return=representation',
-        },
-        body: JSON.stringify(payload),
-      }),
-      3500,
-      'طلب REST المباشر لتحديث profiles'
-    );
-
-    // إذا فشل التوكن (401 أو 403)، المحاولة فوراً بـ Anon Key
-    if (!res.ok && token !== supabaseAnonKey) {
-      res = await withTimeout(
-        fetch(updateUrl, {
-          method: 'PATCH',
-          headers: {
-            'apikey': supabaseAnonKey,
-            'Authorization': `Bearer ${supabaseAnonKey}`,
-            'Content-Type': 'application/json',
-            'Prefer': 'return=representation',
-          },
-          body: JSON.stringify(payload),
-        }),
-        3500,
-        'طلب REST المباشر (Anon Key)'
-      );
-    }
-
-    const duration = Math.round(performance.now() - t0);
-    const resStatus = res.status;
-
-    // التحقق من أن صفاً واحداً على الأقل تم تحديثه
-    if (!res.ok) {
-      const errText = await res.text().catch(() => `HTTP ${resStatus}`);
-      throw new Error(`فشل تحديث قاعدة البيانات (${resStatus}): ${errText}`);
-    }
-    let rows: any[] = [];
-    try { rows = await res.json(); } catch (_) {}
-    if (!Array.isArray(rows) || rows.length === 0) {
-      throw new Error('لم يُحفظ التغيير في قاعدة البيانات (0 صفوف مُحدَّثة). تحقق من صلاحيات RLS.');
-    }
-
-    // 3. تحديث الكاش المحلي فورياً لضمان عدم ضياع التحديث
-    try {
-      const cached = localStorage.getItem('prolink_cached_user');
-      if (cached) {
-        const u = JSON.parse(cached);
-        if (field === 'avatar') { u.avatar = value; u.avatar_url = value; }
-        if (field === 'cover') { u.coverUrl = value; u.cover_url = value; }
-        if (field === 'cv') { u.cvUrl = value; u.cv_url = value; }
-        if (field === 'role') {
-          u.role = value;
-          u.account_type = value;
-          try {
-            supabase.auth.updateUser({ data: { role: value, account_type: value } }).catch(() => {});
-          } catch (_) {}
-        }
-        localStorage.setItem('prolink_cached_user', JSON.stringify(u));
-      }
-    } catch (_) {}
-
-    return { status: resStatus, duration };
-  };
-
-  // ─── تغيير نوع الحساب (التحويل بين صاحب عمل وباحث عن عمل يتطلب موافقة الأدمن) ─────────────
   const handleRoleChange = (newRole: 'seeker' | 'employer') => {
     if (!isMe || !effectiveUserId || savingRole || newRole === role) return;
     safeVibrate(10);
@@ -632,42 +464,20 @@ export function ModernProfileView({
   // ─── Apply Image Update to State, DB, and Context (Atomic Sync) ────────────
   const applyImageUpdate = async (kind: 'avatar' | 'cover', finalUrl: string) => {
     const isAvatar = kind === 'avatar';
-    // 1. Update local component state
+    const updates = isAvatar
+      ? { avatar: finalUrl, avatar_url: finalUrl }
+      : { cover_url: finalUrl, coverUrl: finalUrl };
+    const result = await profileService.updateProfile(effectiveUserId, updates);
+    if (result.error || !Array.isArray(result.data) || result.data.length === 0) {
+      throw new Error(result.error?.message || 'لم يُحفظ التغيير في الملف الشخصي');
+    }
+
     if (isAvatar) setAvatar(finalUrl);
     else setCoverUrl(finalUrl);
-
-    // 2. Direct REST Update to Database (100ms) with fallback to profileService
-    try {
-      await updateProfileDbFieldDirect(effectiveUserId, kind, finalUrl);
-    } catch (dbErr) {
-      console.warn(`[${kind}Upload] Direct REST DB update failed, falling back to profileService:`, dbErr);
-      const updates = isAvatar
-        ? { avatar: finalUrl, avatar_url: finalUrl }
-        : { cover_url: finalUrl, coverUrl: finalUrl };
-      await profileService.updateProfile(effectiveUserId, updates as any);
-    }
-
-    // 3. Update global AppUser context
     if (setAppUser) {
-      setAppUser((prev: any) => ({
-        ...prev,
-        ...(isAvatar
-          ? { avatar: finalUrl, avatar_url: finalUrl }
-          : { cover_url: finalUrl, coverUrl: finalUrl }),
-      }));
+      setAppUser((prev: any) => ({ ...prev, ...updates }));
     }
-
-    // 4. Update cached user in LocalStorage
-    try {
-      const cached = localStorage.getItem('prolink_cached_user');
-      if (cached) {
-        const u = JSON.parse(cached);
-        if (isAvatar) { u.avatar = finalUrl; u.avatar_url = finalUrl; }
-        else { u.coverUrl = finalUrl; u.cover_url = finalUrl; }
-        localStorage.setItem('prolink_cached_user', JSON.stringify(u));
-      }
-    } catch (_) {}
-
+    window.dispatchEvent(new CustomEvent('prolink_profile_updated', { detail: updates }));
     addToast(
       isAvatar ? '✅ تم تحديث الصورة الشخصية بنجاح!' : '✅ تم تحديث صورة الغلاف بنجاح!',
       'success'
@@ -860,112 +670,48 @@ export function ModernProfileView({
 
   // ─── 5. CV Upload – Non-blocking, all mobile fixes applied ──────────────────
   const handleCVFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (cvUploadLockRef.current) return;
     const targetInput = e.target;
     const file = targetInput?.files?.[0];
     if (!file) return;
-
     if (!effectiveUserId) {
       addToast('يرجى تسجيل الدخول أولاً لتتمكن من رفع السيرة الذاتية.', 'error');
       return;
     }
 
-    if (file.size === 0) {
-      addToast('تعذر قراءة الملف: الملف فارغ. يرجى اختيار ملف آخر.', 'error');
-      if (targetInput) targetInput.value = '';
-      return;
-    }
-
-    if (file.size > 25 * 1024 * 1024) {
-      addToast('حجم الملف كبير جداً، الحد الأقصى 25 ميغابايت.', 'error');
-      if (targetInput) targetInput.value = '';
-      return;
-    }
-
+    cvUploadLockRef.current = true;
+    setSavingCV(true);
+    setCvUploadProgress(10);
     try {
-      setSavingCV(true);
-      setCvUploadProgress(15);
-      const sizeMB = (file.size / (1024 * 1024)).toFixed(2);
-      const fileName = file.name || 'resume.pdf';
-      setPendingCVName(`${fileName} (${sizeMB} MB)`);
+      const { uploadPromise } = await mobileUploadService.uploadFile(file, 'cv', effectiveUserId, {
+        userContext: { name: activeProfile?.name, email: activeProfile?.email },
+        onProgress: ({ phase, percent }) => {
+          if (phase !== 'done') setCvUploadProgress(Math.max(percent, 40));
+        },
+      });
+      const finalUrl = await uploadPromise;
+      setCvUploadProgress(90);
 
-      // RAM snapshot immediately with timeout
-      let workingFile = file;
-      try {
-        const ab = await withTimeout(file.arrayBuffer(), 10000, 'قراءة ملف الـ CV إلى RAM');
-        const mime = file.type || 'application/pdf';
-        workingFile = new File([new Blob([ab], { type: mime })], fileName, { type: mime });
-        (workingFile as any)._ab = ab;
-        setCvUploadProgress(35);
-      } catch (abErr: any) {
-        console.warn('[CVUpload] arrayBuffer read failed, using raw file:', abErr);
-        workingFile = file;
+      const updates = { cvUrl: finalUrl, cv_url: finalUrl };
+      const result = await profileService.updateProfile(effectiveUserId, updates);
+      if (result.error || !Array.isArray(result.data) || result.data.length === 0) {
+        throw new Error(result.error?.message || 'لم يُحفظ رابط السيرة الذاتية في الملف الشخصي');
       }
 
-      setCvUploadProgress(50);
-
-      const publicUrl = await withTimeout(
-        handleMobileDirectUpload(workingFile, 'cv', effectiveUserId),
-        25000,
-        'رفع الـ CV عبر الشبكة'
-      );
-
-      setCvUploadProgress(85);
-      setCvUrl(publicUrl);
-      setPendingCVFile(null);
-      setPendingCVName(null);
-
-      await withTimeout(
-        updateProfileDbFieldDirect(effectiveUserId, 'cv', publicUrl),
-        8000,
-        'تحديث قاعدة البيانات REST'
-      );
+      setCvUrl(finalUrl);
+      if (setAppUser) setAppUser((prev: any) => ({ ...prev, ...updates }));
+      window.dispatchEvent(new CustomEvent('prolink_profile_updated', { detail: updates }));
       setCvUploadProgress(100);
-
-      if (setAppUser) setAppUser((prev: any) => ({ ...prev, cvUrl: publicUrl, cv_url: publicUrl }));
       addToast('✅ تم رفع وتثبيت السيرة الذاتية بنجاح!', 'success');
       setTimeout(() => setCvUploadProgress(0), 1800);
     } catch (err: any) {
       setCvUploadProgress(0);
       console.error('[CVUpload] Error uploading CV:', err);
-      const errMsg = err?.message || JSON.stringify(err) || 'خطأ غير معروف';
-      const isTimeout = errMsg?.includes('TIMEOUT');
-      addToast(isTimeout ? 'انتهت مهلة رفع السيرة الذاتية، يرجى المحاولة مجدداً.' : ('فشل حفظ السيرة الذاتية: ' + errMsg), 'error');
+      addToast('فشل حفظ السيرة الذاتية: ' + (err?.message || 'خطأ غير معروف'), 'error');
     } finally {
+      cvUploadLockRef.current = false;
       setSavingCV(false);
       if (targetInput) targetInput.value = '';
-    }
-  };
-
-  const handleSaveCV = async () => {
-    if (!effectiveUserId) { addToast('يرجى تسجيل الدخول أولاً', 'error'); return; }
-    if (!pendingCVFile && !cvUrl) { addToast('يرجى اختيار ملف السيرة الذاتية أولاً', 'error'); return; }
-    try {
-      setSavingCV(true);
-      setCvUploadProgress(20);
-      let finalUrl = cvUrl;
-      if (pendingCVFile) {
-        addToast('⏳ جاري رفع السيرة الذاتية مباشرة إلى Supabase...', 'info');
-        setCvUploadProgress(40);
-        finalUrl = await handleMobileDirectUpload(pendingCVFile, 'cv', effectiveUserId);
-        setCvUploadProgress(90);
-        setCvUrl(finalUrl);
-        setPendingCVFile(null);
-        setPendingCVName(null);
-        if (cvInputRef.current) cvInputRef.current.value = '';
-      }
-
-      await profileService.updateProfile(effectiveUserId, { cvUrl: finalUrl, cv_url: finalUrl });
-      if (setAppUser) setAppUser((prev: any) => ({ ...prev, cvUrl: finalUrl, cv_url: finalUrl }));
-      setCvUploadProgress(100);
-      addToast('✅ تم حفظ وتثبيت السيرة الذاتية بنجاح!', 'success');
-      setTimeout(() => setCvUploadProgress(0), 1800);
-    } catch (err: any) {
-      setCvUploadProgress(0);
-      const msg = err?.message || JSON.stringify(err) || 'خطأ غير معروف';
-      console.error('CV upload error:', err);
-      addToast('فشل حفظ السيرة الذاتية: ' + msg, 'error');
-    } finally {
-      setSavingCV(false);
     }
   };
 
@@ -1868,7 +1614,7 @@ export function ModernProfileView({
                   </span>
                 </div>
                 <p className="text-[11px] font-bold text-slate-400 mt-0.5">
-                  {pendingCVName ? `جديد: ${pendingCVName}` : 'متاح للعرض والتحميل المباشر'}
+                  متاح للعرض والتحميل المباشر
                 </p>
               </div>
             </div>
@@ -1882,7 +1628,7 @@ export function ModernProfileView({
                 className="py-2.5 px-3 bg-white dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-slate-700 text-[#0a66c2] dark:text-blue-300 rounded-xl text-xs font-black transition-all border border-blue-200 dark:border-blue-800 flex items-center justify-center gap-1.5 shadow-sm active:scale-95 cursor-pointer">
                 <ExternalLink size={14} /><span>معاينة السيرة (ATS) ↗</span>
               </motion.button>
-              {isAdmin && (
+              {(isMe || isAdmin) && (
                 <motion.button
                   type="button"
                   onClick={handleDownloadCV}
@@ -1891,10 +1637,10 @@ export function ModernProfileView({
                   whileTap={{ scale: 0.96 }}
                   className="py-2.5 px-3 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-black transition-all border border-slate-200 dark:border-slate-700 flex items-center justify-center gap-1.5 shadow-sm active:scale-95 disabled:opacity-50 cursor-pointer">
                   {cvDownloading ? <Loader2 size={14} className="animate-spin text-[#0a66c2]" /> : <Download size={14} />}
-                  <span>{cvDownloading ? 'جاري التحميل...' : 'تحميل الملف المرفق (للأدمن)'}</span>
+                  <span>{cvDownloading ? 'جاري التحميل...' : 'تحميل الملف المرفق'}</span>
                 </motion.button>
               )}
-              {isMe && isAdmin && (
+              {isMe && (
                 <label
                   htmlFor="cv-file-input"
                   className="col-span-2 sm:col-span-1 py-2.5 px-3 bg-gradient-to-l from-[#0a66c2] to-[#004182] hover:from-[#004182] hover:to-[#0a66c2] text-white rounded-xl text-xs font-black transition-all flex items-center justify-center gap-1.5 shadow-sm active:scale-95 cursor-pointer"
@@ -1917,7 +1663,7 @@ export function ModernProfileView({
               </div>
             )}
           </div>
-        ) : isAdmin ? (
+        ) : (isMe || isAdmin) ? (
           <label
             htmlFor={isMe ? "cv-file-input" : undefined}
             className={`p-6 sm:p-8 rounded-2xl border-2 border-dashed border-blue-200 dark:border-blue-800/60 bg-blue-50/30 dark:bg-blue-950/10 flex flex-col items-center justify-center text-center gap-3 transition-all ${isMe ? 'hover:bg-blue-50 dark:hover:bg-blue-950/20 cursor-pointer active:scale-[0.99]' : ''}`}
@@ -1927,7 +1673,7 @@ export function ModernProfileView({
             </div>
             <div>
               <p className="text-sm font-black text-slate-800 dark:text-white">
-                {isMe ? 'انقر لرفع ملف السيرة الذاتية (CV) [خاص بالإدارة]' : 'لم يتم رفع ملف سيرة ذاتية بعد'}
+                {isMe ? 'انقر لرفع ملف السيرة الذاتية (CV)' : 'لم يتم رفع ملف سيرة ذاتية بعد'}
               </p>
               <p className="text-[11px] font-bold text-slate-400 mt-1">PDF أو Word — الحد الأقصى 25 ميغابايت</p>
               <div className="pt-3 flex flex-wrap items-center justify-center gap-2">
@@ -1986,25 +1732,16 @@ export function ModernProfileView({
           </div>
         )}
 
-        {isMe && isAdmin && (
+        {isMe && (
           <input
             id="cv-file-input"
             ref={cvInputRef}
             type="file"
             accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
             className="hidden"
+            disabled={savingCV}
             onChange={handleCVFileSelect}
           />
-        )}
-
-        {isMe && isAdmin && (pendingCVFile || cvUrl) && (
-          <button type="button" onClick={handleSaveCV} disabled={savingCV} className={saveBtn}>
-            <div className="flex items-center gap-1 text-blue-200"><ChevronsLeft size={22} /></div>
-            <div className="flex items-center gap-2">
-              {savingCV && <Loader2 size={18} className="animate-spin text-blue-200" />}
-              <span>{savingCV ? 'جاري رفع السيرة الذاتية...' : 'حفظ السيرة الذاتية'}</span>
-            </div>
-          </button>
         )}
       </motion.div>
         </>

@@ -269,7 +269,7 @@ function App() {
         jobType: pageJobFormData.jobType,
         category: finalCategory,
         working_hours: pageJobFormData.working_hours,
-        imageUrl: appUser.avatar || '',
+        imageUrl: pageJobFormData.imageUrl || appUser.avatar || '',
         employer_id: appUser.id,
         is_active: true,
       };

@@ -1,14 +1,12 @@
 import { supabase } from '../supabase';
 import { sanitizeInput } from '../security/inputValidator';
-import { validateFile, imageService } from './imageService';
 import { verifyFileMimeType } from '../security/mimeValidator';
+import { mobileUploadService } from './mobileUploadService';
 import { logger } from '../logger';
 import { withMutex, concurrencyMutex } from './concurrencyMutex';
 import { idempotencyEngine, withIdempotency } from './idempotencyEngine';
 import { withCollisionRetry } from './collisionHandler';
-import { generateUUID } from '../security/distributedId';
 import { getJobCategory, encodeCategoryInDescription } from '../utils/jobCategoryUtils';
-import { cvService } from './cvService';
 import { withTimeout } from '../utils/withTimeout';
 import { withSessionRecovery, resetStuckLocksAndQueues } from './sessionRecovery';
 import { profileService } from './profileService';
@@ -526,22 +524,20 @@ export const jobService = {
     }
   ) {
     return withSessionRecovery(async () => {
-      const coverLetterText = sanitizeInput(data.coverLetter || '', 3000);
-      const experienceText = sanitizeInput(data.experience || '', 3000);
-      const educationText = sanitizeInput(data.education || '', 2000);
+      const coverLetterText = sanitizeInput(data.coverLetter ?? '', 3000);
+      const experienceText = sanitizeInput(data.experience ?? '', 3000);
+      const educationText = sanitizeInput(data.education ?? '', 2000);
       const skillsList = Array.isArray(data.skills) ? data.skills.slice(0, 50) : [];
-      const cvUrlText = data.cvUrl || '';
       const applicantData = data.applicantData || {};
       const applicantCvData = applicantData.cv_data || applicantData.atsCV || {};
 
-      const updatePayload: Record<string, any> = {
-        cover_letter: coverLetterText,
-        cv_url: cvUrlText,
-        experience: experienceText,
-        education: educationText,
-        skills: skillsList,
-        applicant_data: applicantData,
-      };
+      const updatePayload: Record<string, any> = {};
+      if (data.coverLetter !== undefined) updatePayload.cover_letter = coverLetterText;
+      if (data.cvUrl !== undefined) updatePayload.cv_url = data.cvUrl;
+      if (data.experience !== undefined) updatePayload.experience = experienceText;
+      if (data.education !== undefined) updatePayload.education = educationText;
+      if (data.skills !== undefined) updatePayload.skills = skillsList;
+      if (data.applicantData !== undefined) updatePayload.applicant_data = applicantData;
 
       let res: any;
       for (let attempt = 0; attempt < 6; attempt++) {
@@ -571,24 +567,30 @@ export const jobService = {
         };
       }
 
-      const profileUpdate: Record<string, any> = {
-        cvUrl: cvUrlText,
-        cv_data: {
-          ...applicantCvData,
-          fullName: applicantData.name || applicantCvData.fullName || '',
-          title: applicantData.title || applicantCvData.title || '',
-          industry: applicantData.industry || applicantCvData.industry || '',
-          email: applicantData.email || applicantCvData.email || '',
-          phone: applicantData.phone || applicantCvData.phone || '',
-          location: applicantData.location || applicantCvData.location || '',
-          summary: applicantData.bio || applicantCvData.summary || '',
-          experienceText,
-          educationText: educationText,
-          skills: skillsList,
-          prevWorks: applicantData.prevWorks ?? applicantCvData.prevWorks ?? [],
-          workExperiences: applicantData.workExperiences ?? applicantCvData.workExperiences ?? [],
-        },
+      const profileUpdate: Record<string, any> = {};
+      if (data.cvUrl !== undefined) profileUpdate.cvUrl = data.cvUrl;
+
+      const cvDataUpdate: Record<string, any> = { ...applicantCvData };
+      let hasCvDataUpdate = false;
+      const syncCvField = (key: string, value: unknown) => {
+        if (value !== undefined) {
+          cvDataUpdate[key] = value;
+          hasCvDataUpdate = true;
+        }
       };
+      syncCvField('fullName', applicantData.name);
+      syncCvField('title', applicantData.title);
+      syncCvField('industry', applicantData.industry);
+      syncCvField('email', applicantData.email);
+      syncCvField('phone', applicantData.phone);
+      syncCvField('location', applicantData.location);
+      syncCvField('summary', applicantData.bio);
+      if (data.experience !== undefined) syncCvField('experienceText', experienceText);
+      if (data.education !== undefined) syncCvField('educationText', educationText);
+      if (data.skills !== undefined) syncCvField('skills', skillsList);
+      syncCvField('prevWorks', applicantData.prevWorks);
+      syncCvField('workExperiences', applicantData.workExperiences);
+      if (hasCvDataUpdate) profileUpdate.cv_data = cvDataUpdate;
       if (applicantData.name !== undefined) profileUpdate.name = applicantData.name;
       if (applicantData.phone !== undefined) profileUpdate.phone = applicantData.phone;
       if (applicantData.title !== undefined) profileUpdate.title = applicantData.title;
@@ -622,40 +624,25 @@ export const jobService = {
   },
 
   async uploadJobImage(userId: string, file: File) {
-    const val = validateFile(file, 'image');
-    if (!val.valid) return { data: null, error: new Error(val.error) };
-
     const magic = await verifyFileMimeType(file, file.type);
     if (!magic.valid) return { data: null, error: new Error(magic.error) };
 
     try {
-      const presigned = await imageService.createPresignedUploadUrl(userId, file.type, 'job-images');
-      if (presigned) {
-        return { data: presigned.publicUrl, error: null };
-      }
-
-      const fileExt = file.name.split('.').pop() || 'jpg';
-      const fileName = `job-${userId}-${generateUUID()}.${fileExt}`;
-
-      const { error: uploadError } = await supabase.storage
-        .from('job-images')
-        .upload(fileName, file, { cacheControl: '3600', upsert: false });
-
-      if (uploadError) {
-        logger.error("[jobService] Upload job image error:", uploadError);
-        return { data: null, error: uploadError };
-      }
-
-      const { data: publicData } = supabase.storage.from('job-images').getPublicUrl(fileName);
-      return { data: publicData.publicUrl, error: null };
+      const { uploadPromise } = await mobileUploadService.uploadFile(file, 'job-image', userId);
+      return { data: await uploadPromise, error: null };
     } catch (err: any) {
-      logger.error("[jobService] Unexpected error during image upload:", err);
+      logger.error('[jobService] Upload job image error:', err);
       return { data: null, error: err };
     }
   },
   
   async uploadCV(userId: string, file: File) {
-    return cvService.uploadCV(userId, file);
+    try {
+      const { uploadPromise } = await mobileUploadService.uploadFile(file, 'cv', userId);
+      return { data: await uploadPromise, error: null };
+    } catch (error: any) {
+      return { data: null, error };
+    }
   },
 
 

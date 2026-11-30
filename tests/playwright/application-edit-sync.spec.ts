@@ -4,6 +4,7 @@ const seekerId = '11111111-1111-4111-8111-111111111111';
 const employerId = '22222222-2222-4222-8222-222222222222';
 const jobId = '33333333-3333-4333-8333-333333333333';
 const applicationId = '44444444-4444-4444-8444-444444444444';
+const existingCvUrl = 'https://example.com/storage/v1/object/public/resumes/existing-cv.pdf';
 
 const seeker = {
   id: seekerId,
@@ -96,7 +97,7 @@ test('يحفظ تعديل الطلب ويزامن الملف الشخصي رغم
     applicant_id: seekerId,
     employer_id: employerId,
     cover_letter: 'رسالة قديمة',
-    cv_url: '',
+    cv_url: existingCvUrl,
     status: 'accepted',
     created_at: '2026-01-01T00:00:00.000Z',
   };
@@ -227,6 +228,7 @@ test('يحفظ تعديل الطلب ويزامن الملف الشخصي رغم
   expect(savedProfilePatch.cv_data.industry).toBe('التقنية المالية');
   expect(savedProfilePatch.cv_data.prevWorks[0].company).toBe('شركة الاختبار');
   expect(application.cover_letter).toBe('رسالة محدثة');
+  expect(application.cv_url).toBe(existingCvUrl);
   expect(application.status).toBe('accepted');
 
   for (const notification of notificationPosts) {

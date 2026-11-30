@@ -16,6 +16,7 @@ export const resolveMimeType = (file: File): string => {
     heic: 'image/heic', heif: 'image/heif',
     pdf: 'application/pdf', doc: 'application/msword',
     docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm',
   };
   return extMap[ext] || 'image/jpeg'; // default to jpeg for camera/album photos
 };
@@ -37,7 +38,10 @@ export async function snapshotFile(rawFile: File): Promise<File> {
     rawFile.type === 'application/msword' ||
     (rawFile.type && rawFile.type.includes('wordprocessingml'));
 
-  const isImage = !isDoc && (
+  const isVideo = rawFile.type.startsWith('video/') ||
+    ((!rawFile.type || rawFile.type === 'application/octet-stream') && /\.(mp4|mov|webm)$/i.test(rawFile.name || ''));
+
+  const isImage = !isDoc && !isVideo && (
     (rawFile.type && rawFile.type.startsWith('image/')) ||
     /\.(jpg|jpeg|png|webp|gif|bmp|heic|heif)$/i.test(rawFile.name || '') ||
     (!rawFile.type && !/\.(pdf|doc|docx)$/i.test(rawFile.name || ''))

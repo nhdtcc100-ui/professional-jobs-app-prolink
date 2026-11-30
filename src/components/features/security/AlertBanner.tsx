@@ -81,8 +81,6 @@ export const AlertBanner: React.FC<AlertBannerProps> = ({ onNavigateToSecurity, 
     };
   }, [isAdmin]);
 
-  if (!isAdmin) return null;
-
   const handleDismiss = useCallback(() => {
     if (currentAlert?.id) threatEngine.markAlertAsRead(currentAlert.id);
     const remaining = threatEngine.getUnreadAlerts();
@@ -105,6 +103,7 @@ export const AlertBanner: React.FC<AlertBannerProps> = ({ onNavigateToSecurity, 
     onNavigateToSecurity();
   }, [onNavigateToSecurity]);
 
+  if (!isAdmin) return null;
   if (!visible || !currentAlert) return null;
 
   const info = ATTACK_LABELS[currentAlert.attack_type] ?? {

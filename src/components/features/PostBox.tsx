@@ -18,7 +18,7 @@ import {
 import { jobService } from '../../lib/services/jobService';
 import { postService } from '../../lib/services/postService';
 import { supabase } from '../../lib/supabase';
-import { imageService, validateFile } from '../../lib/services/imageService';
+import { validateFile } from '../../lib/services/imageService';
 import { mobileUploadService } from '../../lib/services/mobileUploadService';
 import { GlassButton } from '../ui';
 import { useAppContext } from '../../contexts/AppContext';
@@ -326,7 +326,9 @@ export const PostBox: React.FC<PostBoxProps> = ({ avatar, appUser, addToast, sea
 
       // Handle Video Upload
       if (postType === 'video' && postSelectedFile) {
-        finalVideoUrl = await imageService.uploadVideo(postSelectedFile, appUser.id);
+        const { uploadPromise } = await mobileUploadService.uploadFile(postSelectedFile, 'post-video', appUser.id);
+        finalVideoUrl = await uploadPromise;
+        if (!finalVideoUrl) throw new Error('فشل رفع الفيديو، لم يتم نشر المنشور');
       }
 
       // 🛡️ نرسل حصراً الأعمدة المعتمدة في جدول posts بقاعدة البيانات لتفادي خطأ PGRST204
@@ -407,6 +409,7 @@ export const PostBox: React.FC<PostBoxProps> = ({ avatar, appUser, addToast, sea
     if (isImageFile) {
       await prepareImageFile(file);
     } else {
+      clearAttachment();
       setUploadType('video');
       setSelectedFile(file);
       const url = URL.createObjectURL(file);

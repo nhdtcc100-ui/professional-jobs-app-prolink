@@ -375,6 +375,7 @@ export const profileService = {
     }
 
     let result: any = null;
+    let directRequestFailed = false;
     const supabaseUrl = SUPABASE_URL;
     const supabaseAnonKey = SUPABASE_ANON_KEY;
 
@@ -401,13 +402,16 @@ export const profileService = {
             'apikey': supabaseAnonKey,
             'Authorization': `Bearer ${token}`,
             'Content-Type': 'application/json',
-            'Prefer': 'return=minimal',
+            'Prefer': 'return=representation',
           },
           body: JSON.stringify(safeDbUpdates),
         });
 
         if (res.ok) {
-          result = { data: [{ id: userId }], error: null };
+          const rows = await res.json().catch(() => []);
+          result = Array.isArray(rows) && rows.length > 0
+            ? { data: rows, error: null }
+            : { data: [], error: { message: 'لم يُحفظ التغيير في قاعدة البيانات (0 صفوف محدثة). تحقق من صلاحيات الحساب.' } };
           break;
         }
 
@@ -419,15 +423,16 @@ export const profileService = {
           delete safeDbUpdates[missingColMatch[1]];
           continue;
         }
+        result = { data: null, error: errJson || { message: `فشل تحديث الملف الشخصي (${res.status})` } };
         break;
       } catch (fetchErr) {
         logger.warn('[profileService] Direct REST PATCH failed, falling back to client:', fetchErr);
+        directRequestFailed = true;
         break;
       }
     }
 
-    // 2. Client fallback only if direct REST didn't return rows
-    if (!result || !result.data || result.data.length === 0) {
+    if (directRequestFailed) {
       try {
         result = await Promise.race([
           supabase.from('profiles').update(safeDbUpdates).eq('id', userId).select('id'),
@@ -438,7 +443,18 @@ export const profileService = {
       }
     }
 
-    // 💾 Always update local cache so profile, CV, avatar updates are never lost on refresh
+    if (!result) {
+      result = {
+        data: [],
+        error: { message: 'تعذر حفظ التغيير بعد التحقق من أعمدة الملف الشخصي.' },
+      };
+    }
+
+    if (result.error || !Array.isArray(result.data) || result.data.length === 0) {
+      return result;
+    }
+
+    // 💾 Update local cache only after the database confirms the write.
     try {
       const cached = localStorage.getItem('prolink_cached_user');
       if (cached) {
@@ -454,12 +470,12 @@ export const profileService = {
             cv_data: updates.cv_data || updates.cvData || parsed.cv_data,
             cvData: updates.cv_data || updates.cvData || parsed.cvData,
             updated_at: nowIso,
-            avatar: updates.avatar || updates.avatar_url || parsed.avatar,
-            avatar_url: updates.avatar || updates.avatar_url || parsed.avatar_url,
-            coverUrl: updates.coverUrl || updates.cover_url || parsed.coverUrl,
-            cover_url: updates.coverUrl || updates.cover_url || parsed.cover_url,
-            cvUrl: updates.cvUrl || updates.cv_url || parsed.cvUrl,
-            cv_url: updates.cvUrl || updates.cv_url || parsed.cv_url,
+            avatar: updates.avatar !== undefined ? updates.avatar : updates.avatar_url !== undefined ? updates.avatar_url : parsed.avatar,
+            avatar_url: updates.avatar !== undefined ? updates.avatar : updates.avatar_url !== undefined ? updates.avatar_url : parsed.avatar_url,
+            coverUrl: updates.coverUrl !== undefined ? updates.coverUrl : updates.cover_url !== undefined ? updates.cover_url : parsed.coverUrl,
+            cover_url: updates.coverUrl !== undefined ? updates.coverUrl : updates.cover_url !== undefined ? updates.cover_url : parsed.cover_url,
+            cvUrl: updates.cvUrl !== undefined ? updates.cvUrl : updates.cv_url !== undefined ? updates.cv_url : parsed.cvUrl,
+            cv_url: updates.cvUrl !== undefined ? updates.cvUrl : updates.cv_url !== undefined ? updates.cv_url : parsed.cv_url,
           };
           localStorage.setItem('prolink_cached_user', JSON.stringify(updatedCached));
         }
