@@ -40,7 +40,7 @@ interface ApplicantData {
 
 interface JobApplication {
   id: string;
-  status: 'pending' | 'approved' | 'rejected';
+  status: 'pending' | 'reviewed' | 'accepted' | 'approved' | 'rejected' | 'declined' | 'refused' | 'under_review' | 'reviewing' | 'new';
   created_at: string;
   applicant_id?: string;
   employer_id?: string;
@@ -528,6 +528,7 @@ function ApplicationsListViewContent({
       email: data.email || mergedCvData.email || profile?.email || '',
       location: data.location || mergedCvData.location || profile?.location || '',
       title: data.title || mergedCvData.title || profile?.title || profile?.job_title || profile?.headline || '',
+      industry: data.industry || mergedCvData.industry || profile?.industry || '',
       bio: data.bio || mergedCvData.summary || profile?.bio || '',
       experience: experienceSummary,
       education: data.education || (app as any).education || mergedCvData.educationText || profile?.education || '',
@@ -775,7 +776,7 @@ function ApplicationsListViewContent({
   };
 
   return (
-    <div className="space-y-6" dir="rtl">
+    <div className="space-y-6 w-full max-w-5xl mx-auto" dir="rtl">
       {/* Header & Filter Area */}
       {/* Header & Control Area (White Theme Horizontal Bars) */}
       <div className="bg-white dark:bg-slate-800 p-6 rounded-[2.5rem] border border-slate-100 dark:border-slate-700 shadow-sm space-y-5 transition-colors">
@@ -871,7 +872,7 @@ function ApplicationsListViewContent({
 
 
       {/* Vertical Single-Column List of Applicant Cards */}
-      <div className="flex flex-col space-y-4 w-full">
+      <div className="flex flex-col space-y-4 w-full max-w-4xl mx-auto">
 
         <AnimatePresence mode="popLayout">
           {filteredApps.length === 0 ? (

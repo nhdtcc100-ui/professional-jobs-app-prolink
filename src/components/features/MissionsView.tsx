@@ -28,6 +28,7 @@ import {
 
 import { getJobCategory, isJobActive } from '../../lib/utils/jobCategoryUtils';
 import { withSessionRecovery } from '../../lib/services/sessionRecovery';
+import { networkService } from '../../lib/services/networkService';
 
 interface MissionsViewProps {
   jobs: Job[];
@@ -329,14 +330,14 @@ export function MissionsView({
             [];
           const enrichedApplicantData = {
             ...rawData,
-            name: rawData.name || appUser.name || (appUser as any).fullName || '',
+            name: rawData.name || mergedSeekerCv.fullName || appUser.name || (appUser as any).fullName || '',
             avatar: rawData.avatar || appUser.avatar || '',
-            phone: rawData.phone || appUser.phone || '',
-            email: rawData.email || appUser.email || '',
-            location: rawData.location || appUser.location || '',
-            title: rawData.title || appUser.title || (appUser as any).headline || '',
-            industry: rawData.industry || appUser.industry || '',
-            bio: rawData.bio || appUser.bio || '',
+            phone: rawData.phone || mergedSeekerCv.phone || appUser.phone || '',
+            email: rawData.email || mergedSeekerCv.email || appUser.email || '',
+            location: rawData.location || mergedSeekerCv.location || appUser.location || '',
+            title: rawData.title || mergedSeekerCv.title || appUser.title || (appUser as any).headline || '',
+            industry: rawData.industry || mergedSeekerCv.industry || appUser.industry || '',
+            bio: rawData.bio || mergedSeekerCv.summary || appUser.bio || '',
             experience: rawData.experience || app.experience || mergedSeekerCv.experienceText || (appUser as any).experience || '',
             education: rawData.education || app.education || mergedSeekerCv.educationText || (appUser as any).education || '',
             skills: rawData.skills || app.skills || mergedSeekerCv.skills || appUser.skills || [],
@@ -764,15 +765,15 @@ export function MissionsView({
               ? `اعتذر ${userAccountName}${companyName ? ` من شركة ${companyName}` : ''} عن قبول طلب تقديمك لوظيفة "${jobTitle}". نتمنى لك التوفيق في الفرص القادمة ℹ️`
               : `قام ${userAccountName}${companyName ? ` من شركة ${companyName}` : ''} بإعادة طلبك لوظيفة "${jobTitle}" إلى قيد المراجعة والتدقيق 🔄`;
 
-          await (supabase.from('notifications') as any).insert([{
+          const notifRes = await networkService.sendNotification({
             user_id: applicantId,
-            to_id: applicantId,
             from_id: appUser.id,
             from_name: fullDisplayName,
             from_avatar: appUser.avatar || null,
             type: notifType,
             title: notifTitle,
             message: notifMessage,
+            target_id: appId,
             data: {
               application_id: appId,
               job_title: jobTitle,
@@ -783,9 +784,9 @@ export function MissionsView({
               target_tab: 'jobs',
               sub_tab: 'requests'
             },
-            read: false,
             created_at: new Date().toISOString()
-          }]);
+          });
+          if (notifRes.error) console.warn('Applicant notification warning:', notifRes.error);
         } catch (notifErr) {
           console.warn('Applicant notification warning:', notifErr);
         }
@@ -1121,7 +1122,7 @@ export function MissionsView({
 
             {activeSubTab === 'requests' && (
               appsLoading ? (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 w-full max-w-4xl mx-auto">
                   {[...Array(4)].map((_, i) => <SkeletonApplicationCard key={i} />)}
                 </div>
               ) : (

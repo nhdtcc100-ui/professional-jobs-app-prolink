@@ -122,6 +122,24 @@ export const networkService = {
     return res;
   },
 
+  async sendNotification(notification: Record<string, any>) {
+    const payload: Record<string, any> = { read: false, ...notification };
+    delete payload.to_id;
+
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const { error } = await supabase.from('notifications').insert([payload]);
+      if (!error) return { data: null, error: null };
+
+      const missingColumn = String(error?.message || '').match(/Could not find the '([^']+)' column/i)?.[1];
+      if (error?.code !== 'PGRST204' || !missingColumn || payload[missingColumn] === undefined) {
+        return { data: null, error };
+      }
+      delete payload[missingColumn];
+    }
+
+    return { data: null, error: new Error('تعذر حفظ الإشعار بعد تجاوز الأعمدة غير المدعومة') };
+  },
+
   async markNotificationRead(notifId: string) {
     return supabase.from('notifications').update({ read: true }).eq('id', notifId);
   }

@@ -296,6 +296,7 @@ export const profileService = {
     if (updates.companyName !== undefined) dbUpdates.company_name  = updates.companyName;
     if (updates.location !== undefined)    dbUpdates.location      = updates.location;
     if (updates.industry !== undefined)    dbUpdates.title         = updates.industry;  // ← المسمى الوظيفي يُخزَّن في حقل title
+    if (updates.sector !== undefined)      dbUpdates.industry      = updates.sector;
     if (updates.title !== undefined)       dbUpdates.title         = updates.title;
     if (updates.website !== undefined)     dbUpdates.website       = updates.website;
     if (updates.avatar !== undefined)      dbUpdates.avatar_url    = updates.avatar;
@@ -310,6 +311,8 @@ export const profileService = {
     if (updates.cv_url !== undefined)     dbUpdates.cv_url        = updates.cv_url;
     if (updates.cv_data !== undefined)     dbUpdates.cv_data       = updates.cv_data;
     if (updates.cvData !== undefined)      dbUpdates.cv_data       = updates.cvData;
+    if (updates.prevWorks !== undefined)    dbUpdates.prev_works     = updates.prevWorks;
+    if (updates.workExperiences !== undefined) dbUpdates.work_experiences = updates.workExperiences;
     if (updates.cv_template !== undefined) dbUpdates.cv_template   = updates.cv_template;
     if (updates.cvTemplate !== undefined)  dbUpdates.cv_template   = updates.cvTemplate;
     if (updates.cv_updated_at !== undefined) dbUpdates.cv_updated_at = updates.cv_updated_at;

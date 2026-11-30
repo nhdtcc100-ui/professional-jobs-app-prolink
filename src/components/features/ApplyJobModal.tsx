@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 import { Job, AppUser } from '../../types';
 import { jobService } from '../../lib/services/jobService';
-import { supabase } from '../../lib/supabase';
+import { networkService } from '../../lib/services/networkService';
 import { isJobActive } from '../../lib/utils/jobCategoryUtils';
 
 interface ApplyJobModalProps {
@@ -286,6 +286,7 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
         ...(atsCV || {}),
         fullName: finalName,
         title: finalTitle,
+        industry: finalIndustry,
         email: finalEmail,
         phone: finalPhone,
         location: finalLocation,
@@ -351,19 +352,20 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
 
         // 🔔 Send immediate notification to employer that applicant updated their application
         const employerId = resolvedEmployerId;
-        if (employerId) {
+        let notificationSent = false;
+        if (employerId && employerId !== appUser.id) {
           try {
             const seekerName = finalName || 'متقدم للوظيفة';
             const jobTitle = applyingJob.title || 'الوظيفة';
-            await (supabase.from('notifications') as any).insert([{
+            const notifRes = await networkService.sendNotification({
               user_id: employerId,
-              to_id: employerId,
               from_id: appUser.id,
               from_name: seekerName,
               from_avatar: appUser.avatar || null,
               type: 'application_updated',
               title: `تحديث في طلب تقديم من ${seekerName} 📝`,
               message: `قام المتقدم ${seekerName} بتحديث بيانات طلبه لوظيفة "${jobTitle}".`,
+              target_id: editingApplication.id,
               data: {
                 application_id: editingApplication.id,
                 job_id: applyingJob.id,
@@ -374,11 +376,12 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
                 target_tab: 'jobs',
                 sub_tab: 'requests'
               },
-              read: false,
               created_at: new Date().toISOString()
-            }]);
+            });
+            notificationSent = !notifRes.error;
+            if (notifRes.error) console.warn('Employer update notification warning:', notifRes.error);
           } catch (notifErr) {
-            console.warn('Employer notification warning:', notifErr);
+            console.warn('Employer update notification warning:', notifErr);
           }
         }
 
@@ -395,21 +398,32 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
         try {
           window.dispatchEvent(new CustomEvent('prolink_application_updated', { detail: mergedUpdatedApp }));
           // 🔄 Sync updated personal info back to the global appUser state
-          const profileFields: Record<string, any> = {};
-          if (applicantDataPayload.name !== undefined)     profileFields.name     = applicantDataPayload.name;
-          if (applicantDataPayload.phone !== undefined)    profileFields.phone    = applicantDataPayload.phone;
-          if (applicantDataPayload.title !== undefined)    profileFields.title    = applicantDataPayload.title;
-          if (applicantDataPayload.location !== undefined) profileFields.location = applicantDataPayload.location;
-          if (applicantDataPayload.bio !== undefined)      profileFields.bio      = applicantDataPayload.bio;
-          if (applicantDataPayload.industry !== undefined) profileFields.industry = applicantDataPayload.industry;
-          if (fullExperience)  profileFields.experience = fullExperience;
-          if (finalEducation)  profileFields.education  = finalEducation;
-          if (applicantSkills?.length) profileFields.skills = applicantSkills;
-          if (Object.keys(profileFields).length > 0) {
-            window.dispatchEvent(new CustomEvent('prolink_profile_updated', { detail: profileFields }));
-          }
+          const profileFields: Record<string, any> = {
+            name: finalName,
+            phone: finalPhone,
+            title: finalTitle,
+            industry: finalIndustry,
+            location: finalLocation,
+            bio: finalBio,
+            experience: fullExperience,
+            education: finalEducation,
+            skills: applicantSkills,
+            cvUrl,
+            cv_url: cvUrl,
+            cv_data: finalAtsCV,
+            cvData: finalAtsCV,
+            prevWorks,
+            workExperiences: normalizedWorkExps,
+            languages: finalAtsCV.languages,
+          };
+          window.dispatchEvent(new CustomEvent('prolink_profile_updated', { detail: profileFields }));
         } catch (_) {}
-        addToast('تم حفظ التعديلات وإشعار صاحب العمل بنجاح! 🚀', 'success');
+        addToast(
+          notificationSent
+            ? 'تم حفظ التعديلات وإشعار صاحب العمل بنجاح! 🚀'
+            : 'تم حفظ التعديلات، لكن تعذر إرسال إشعار صاحب العمل.',
+          notificationSent ? 'success' : 'warning'
+        );
         setSubmitError(null);
         setCvFileObj(null);
         if (onEditSaved) {
@@ -442,15 +456,15 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
         try {
           const seekerName = finalName || 'متقدم للوظيفة';
           const jobTitle = applyingJob.title || 'الوظيفة';
-          await (supabase.from('notifications') as any).insert([{
+          const notifRes = await networkService.sendNotification({
             user_id: applyingJob.employer_id,
-            to_id: applyingJob.employer_id,
             from_id: appUser.id,
             from_name: seekerName,
             from_avatar: appUser.avatar || null,
             type: 'job_application',
             title: `طلب توظيف جديد من ${seekerName} 💼`,
             message: `قدّم ${seekerName} على وظيفة "${jobTitle}". اضغط لمراجعة بياناته وسيرته الذاتية.`,
+            target_id: newAppId,
             data: {
               application_id: newAppId,
               job_id: applyingJob.id,
@@ -461,9 +475,9 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
               target_tab: 'jobs',
               sub_tab: 'requests'
             },
-            read: false,
             created_at: new Date().toISOString()
-          }]);
+          });
+          if (notifRes.error) console.warn('Employer new-application notification warning:', notifRes.error);
         } catch (notifErr) {
           console.warn('Employer new-application notification warning:', notifErr);
         }

@@ -293,6 +293,8 @@ export const Navbar: React.FC<NavbarProps> = ({
             <>
               <div className="relative">
                 <button
+                  aria-label="الإشعارات"
+                  title="الإشعارات"
                   onClick={() => setShowNotifications(!showNotifications)}
                   className="p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-400 hover:bg-slate-100 rounded-2xl transition-all border border-slate-100/50 dark:border-slate-700/50"
                 >

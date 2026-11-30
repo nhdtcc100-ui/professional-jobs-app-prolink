@@ -1153,17 +1153,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => window.removeEventListener('prolink_role_updated', onRoleUpdated);
   }, [user?.id]);
 
-  // 🔄 Merge profile fields updated via application edit back into appUser
+  // 🔄 Merge profile fields updated via application edit back into every consumer
   useEffect(() => {
     const onProfileUpdated = (e: any) => {
       const fields = e.detail as Record<string, any>;
-      if (fields && typeof fields === 'object' && Object.keys(fields).length > 0) {
-        setAppUser((prev: any) => prev ? { ...prev, ...fields } : prev);
-      }
+      const userId = user?.id;
+      if (!userId || !fields || typeof fields !== 'object' || Object.keys(fields).length === 0) return;
+
+      setAppUser((prev: any) => prev ? { ...prev, ...fields } : prev);
+      setAllUsers((prev: any[]) => prev.map((profile: any) =>
+        profile.id === userId ? { ...profile, ...fields } : profile
+      ));
+      try {
+        const cached = localStorage.getItem('prolink_cached_user');
+        const parsed = cached ? JSON.parse(cached) : null;
+        if (parsed && (parsed.id === userId || !parsed.id)) {
+          localStorage.setItem('prolink_cached_user', JSON.stringify({ ...parsed, ...fields }));
+        }
+      } catch {}
     };
     window.addEventListener('prolink_profile_updated', onProfileUpdated);
     return () => window.removeEventListener('prolink_profile_updated', onProfileUpdated);
-  }, []);
+  }, [user?.id]);
 
   const fetchAllData = async (silent = false, explicitUserId?: string, force = false) => {
     if (isFetchingAllData.current) {
