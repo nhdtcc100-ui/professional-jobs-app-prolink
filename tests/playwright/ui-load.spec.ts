@@ -98,11 +98,14 @@ test('تحميل الصفحة الرئيسية بسرعة', async ({ page }) => 
 
 test('استخدام خط Cairo المحلي في كامل الواجهة', async ({ page }) => {
   await page.goto(APP_URL, { waitUntil: 'domcontentloaded' });
-  await page.evaluate(() => document.fonts.ready);
+  await page.evaluate(async () => {
+    await document.fonts.load('16px "Cairo Variable"', 'مرحبا');
+    await document.fonts.ready;
+  });
 
   const fontState = await page.evaluate(() => ({
     family: getComputedStyle(document.body).fontFamily,
-    loaded: document.fonts.check('16px "Cairo Variable"'),
+    loaded: document.fonts.check('16px "Cairo Variable"', 'مرحبا'),
   }));
 
   expect(fontState.family).toContain('Cairo Variable');
@@ -285,17 +288,19 @@ for (const scenario of [
   });
 }
 
-test('عرض خطأ قابل لإعادة المحاولة عند تعذر تحميل البروفايل', async ({ page }) => {
+test('فتح المنصة من الجلسة دون شاشة خطأ عند تعذر تحميل البروفايل', async ({ page }) => {
   const userId = '44444444-4444-4444-8444-444444444444';
 
   await page.addInitScript((userId) => {
     const now = Math.floor(Date.now() / 1000);
+    localStorage.setItem('prolink_active_tab', 'home');
+    localStorage.setItem('prolink_onboarding_done', 'true');
     localStorage.setItem('prolink_v2_auth_session', JSON.stringify({
       access_token: `eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.${btoa(JSON.stringify({ sub: userId, exp: 1999999999 }))}.test-signature`,
       refresh_token: 'test-refresh-token',
       expires_at: now + 3600,
       token_type: 'bearer',
-      user: { id: userId, email: 'recovery@example.com', user_metadata: {} },
+      user: { id: userId, email: 'recovery@example.com', user_metadata: { full_name: 'حساب الاستعادة' } },
     }));
   }, userId);
 
@@ -307,13 +312,66 @@ test('عرض خطأ قابل لإعادة المحاولة عند تعذر تح�
       await route.fulfill({ status: 503, contentType: 'application/json', body: '{"message":"Unavailable"}' });
       return;
     }
-    await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+    await route.fulfill({ status: 403, contentType: 'application/json', body: '{"message":"Forbidden"}' });
   });
 
   await page.goto(APP_URL, { waitUntil: 'domcontentloaded' });
-  await expect(page.getByRole('heading', { name: 'تعذر تحميل بيانات الحساب' })).toBeVisible({ timeout: 15000 });
-  await expect(page.getByRole('button', { name: 'إعادة المحاولة' })).toBeVisible();
+  await expect(page.getByText('التغذية المباشرة', { exact: true }).first()).toBeVisible({ timeout: 5000 });
+  await expect(page.getByRole('heading', { name: 'تعذر تحميل بيانات الحساب' })).toHaveCount(0);
   await expect(page.getByText('جاري التحميل في منصة عمل...', { exact: true })).toHaveCount(0);
+  await expect.poll(async () => page.evaluate(() => {
+    const cached = JSON.parse(localStorage.getItem('prolink_cached_user') || 'null');
+    return { role: cached?.role, isAdmin: cached?.isAdmin, name: cached?.name };
+  })).toEqual({ role: 'seeker', isAdmin: false, name: 'حساب الاستعادة' });
+});
+
+test('قراءة البروفايل من الأعمدة العامة عند منع القراءة الكاملة', async ({ page }) => {
+  const userId = '55555555-5555-4555-8555-555555555555';
+  const profile = {
+    id: userId,
+    name: 'باحث الأعمدة العامة',
+    role: 'seeker',
+    is_active: true,
+  };
+  let publicFallbackUsed = false;
+
+  await page.addInitScript(({ userId, profile }) => {
+    const now = Math.floor(Date.now() / 1000);
+    localStorage.setItem('prolink_active_tab', 'home');
+    localStorage.setItem('prolink_onboarding_done', 'true');
+    localStorage.setItem('prolink_v2_auth_session', JSON.stringify({
+      access_token: `eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.${btoa(JSON.stringify({ sub: userId, exp: 1999999999 }))}.test-signature`,
+      refresh_token: 'test-refresh-token',
+      expires_at: now + 3600,
+      token_type: 'bearer',
+      user: { id: userId, email: 'public-columns@example.com', user_metadata: { full_name: 'اسم مؤقت' } },
+    }));
+  }, { userId, profile });
+
+  await page.route('**/rest/v1/rpc/prolink_get_my_profile', async (route) => {
+    await route.fulfill({ status: 404, contentType: 'application/json', body: '{"message":"Not found"}' });
+  });
+  await page.route('**/rest/v1/profiles?*', async (route) => {
+    if (route.request().method() !== 'GET') {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+      return;
+    }
+    const select = new URL(route.request().url()).searchParams.get('select') || '';
+    if (select === '*') {
+      await route.fulfill({ status: 403, contentType: 'application/json', body: '{"message":"permission denied"}' });
+      return;
+    }
+    if (select.includes('id') && select.includes('role')) publicFallbackUsed = true;
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([profile]) });
+  });
+
+  await page.goto(APP_URL, { waitUntil: 'domcontentloaded' });
+  await expect(page.getByText('التغذية المباشرة', { exact: true }).first()).toBeVisible({ timeout: 15000 });
+  await expect.poll(async () => page.evaluate(() => {
+    const cached = JSON.parse(localStorage.getItem('prolink_cached_user') || 'null');
+    return cached?.name;
+  })).toBe(profile.name);
+  expect(publicFallbackUsed).toBe(true);
 });
 
 test('فتح تفاصيل وظيفة بسرعة', async ({ page }) => {

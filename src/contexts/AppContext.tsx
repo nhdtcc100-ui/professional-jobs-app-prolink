@@ -251,6 +251,56 @@ export const mapProfile = (p: any): any => {
   };
 };
 
+const readCachedUser = (userId: string): AppUser | null => {
+  try {
+    const cached = JSON.parse(localStorage.getItem('prolink_cached_user') || 'null');
+    return cached?.id === userId ? cached : null;
+  } catch {
+    return null;
+  }
+};
+
+const createSessionUser = (sessionUser: any): AppUser => {
+  const cached = readCachedUser(sessionUser.id);
+  const metadata = sessionUser.user_metadata || {};
+  const role = cached?.role === 'seeker' || cached?.role === 'employer' || cached?.role === 'freelancer'
+    ? cached.role
+    : metadata.role === 'employer' || metadata.role === 'freelancer'
+      ? metadata.role
+      : 'seeker';
+
+  return mapProfile({
+    ...(cached || {}),
+    raw_user_meta_data: metadata,
+    id: sessionUser.id,
+    name: metadata.full_name || metadata.name || cached?.name || sessionUser.email?.split('@')[0] || 'مستخدم',
+    email: sessionUser.email || cached?.email || '',
+    phone: metadata.phone || cached?.phone || '',
+    avatar_url: metadata.avatar_url || metadata.avatar || cached?.avatar || null,
+    role,
+    is_admin: false,
+    isAdmin: false,
+    is_pro: false,
+    has_erp_access: false,
+    has_support_access: false,
+    has_calls_access: false,
+    is_active: cached?.isActive !== false,
+  });
+};
+
+const mergeSessionProfile = (profile: any, sessionUser: any): AppUser => {
+  const fallback = createSessionUser(sessionUser);
+  return mapProfile({
+    ...fallback,
+    ...profile,
+    id: profile.id || sessionUser.id,
+    name: profile.name || fallback.name,
+    email: profile.email || fallback.email,
+    phone: profile.phone || fallback.phone,
+    avatar_url: profile.avatar_url || profile.avatar || fallback.avatar,
+  });
+};
+
 export const getDeletedPostIds = (): Set<string> => {
   try {
     const raw = localStorage.getItem('prolink_deleted_posts');
@@ -2099,7 +2149,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const { data: { session } } = await supabase.auth.getSession();
         if (session?.user) {
           const u = session.user;
+          const fallback = createSessionUser(u);
           setUser(u as any);
+          setAppUser(prev => prev?.id === u.id ? prev : fallback);
+          setAllUsers(prev => {
+            if (prev.some(e => e.id === fallback.id)) return prev;
+            return [...prev, fallback];
+          });
+          isInitialized = true;
+          clearTimeout(loadingTimeout);
+          setLoading(false);
+          setTimeout(() => fetchAllData(true, u.id), 0);
+
           let { data: profile } = await authService.getProfile(u.id);
           if (!profile) {
             await authService.ensureProfile(u.id, {
@@ -2114,16 +2175,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             const retry = await authService.getProfile(u.id);
             profile = retry.data;
           }
-          if (profile) {
-            const mapped = mapProfile(profile);
-            setAppUser(mapped);
-            setAllUsers(prev => {
-              if (prev.some(e => e.id === mapped.id)) return prev;
-              return [...prev, mapped];
-            });
-
-            setTimeout(() => fetchAllData(true, session.user.id), 50);
-          }
+          const mapped = profile ? mergeSessionProfile(profile, u) : createSessionUser(u);
+          setAppUser(mapped);
+          setAllUsers(prev => {
+            if (prev.some(e => e.id === mapped.id)) return prev.map(e => e.id === mapped.id ? mapped : e);
+            return [...prev, mapped];
+          });
         }
       } catch (e) {
         console.warn('[AppContext] initSession error:', e);
@@ -2145,22 +2202,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // نُعيد تحميل البروفايل لضمان عرض الواجهة بشكل صحيح
       if (event === 'TOKEN_REFRESHED' && session?.user) {
         setUser(session.user as any);
-        // تحقق إذا كان appUser غير محمّل بعد
-        setAppUser(prev => {
-          if (!prev) {
-            // لم يُحمَّل بعد — سيتولى المنطق أدناه التحميل
-            return prev;
-          }
-          return prev; // محمّل بالفعل — لا تفعل شيئاً
-        });
-        // إذا لم يكن هناك appUser، نُعيد تشغيل initSession
-        // نستخدم setTimeout(0) لتجنب race conditions مع React state
+        setAppUser(prev => prev?.id === session.user.id ? prev : createSessionUser(session.user));
         setTimeout(async () => {
           try {
             const { data: profile } = await authService.getProfile(session.user.id);
             if (profile) {
-              const mapped = mapProfile(profile);
-              setAppUser(prev => prev ?? mapped);
+              const mapped = mergeSessionProfile(profile, session.user);
+              setAppUser(prev => prev?.id === session.user.id ? mapped : prev);
               if (!isFetchingAllData.current) {
                 fetchAllData(true, session.user.id);
               }
@@ -2174,6 +2222,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       const u = session?.user || null;
       setUser(u as any);
+      if (u) setAppUser(prev => prev?.id === u.id ? prev : createSessionUser(u));
 
       // ── مسح كاش المستخدم القديم فوراً إذا تسجّل مستخدم مختلف ──
       if (u) {
@@ -2199,8 +2248,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       if (u) {
-        if (!isInitialized) setLoading(true);
-        const timeout = setTimeout(() => setLoading(false), 10000);
+        isInitialized = true;
+        setLoading(false);
+        setTimeout(() => {
+          fetchAllData(true, u.id, true);
+          fetchMyGroups();
+        }, 0);
 
         try {
           let { data: profile } = await authService.getProfile(u.id);
@@ -2220,26 +2273,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             profile = retry.data;
           }
 
-          if (profile) {
-            const mapped = mapProfile(profile);
-            setAppUser(mapped);
-            setAllUsers(prev => {
-              if (prev.some(existing => existing.id === mapped.id)) {
-                return prev.map(existing => existing.id === mapped.id ? mapped : existing);
-              }
-              return [...prev, mapped];
-            });
-
-            fetchAllData(true, u.id, true);
-            fetchMyGroups();
-          } else {
-            console.error('[AppContext] Failed to create or fetch profile for user:', u.id);
-          }
+          const mapped = profile ? mergeSessionProfile(profile, u) : createSessionUser(u);
+          setAppUser(mapped);
+          setAllUsers(prev => {
+            if (prev.some(existing => existing.id === mapped.id)) {
+              return prev.map(existing => existing.id === mapped.id ? mapped : existing);
+            }
+            return [...prev, mapped];
+          });
         } catch (e) {
           console.error('[AppContext] Profile load error:', e);
         } finally {
-          clearTimeout(timeout);
-          isInitialized = true;
           setLoading(false);
         }
       } else {

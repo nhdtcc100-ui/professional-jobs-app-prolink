@@ -867,32 +867,6 @@ function App() {
     </div>
   );
 
-  if (user && !appUser && !isGuestMode) return (
-    <div className="min-h-screen bg-[#f0f4f8] dark:bg-[#090d16] flex items-center justify-center p-6" dir="rtl">
-      <IcyBackground />
-      <div className="relative z-10 w-full max-w-sm rounded-3xl bg-white/95 dark:bg-slate-900/95 p-8 text-center shadow-2xl border border-white/60 dark:border-slate-800">
-        <h2 className="text-xl font-black text-slate-900 dark:text-white">تعذر تحميل بيانات الحساب</h2>
-        <p className="mt-3 text-sm font-bold text-slate-500 dark:text-slate-400 leading-7">
-          تحقق من اتصال الإنترنت ثم أعد المحاولة، أو سجّل الخروج ودخل من جديد.
-        </p>
-        <div className="mt-6 flex gap-3">
-          <button
-            onClick={() => window.location.reload()}
-            className="flex-1 rounded-xl bg-blue-600 px-4 py-3 text-sm font-black text-white hover:bg-blue-700"
-          >
-            إعادة المحاولة
-          </button>
-          <button
-            onClick={logout}
-            className="flex-1 rounded-xl bg-slate-100 dark:bg-slate-800 px-4 py-3 text-sm font-black text-slate-700 dark:text-slate-200"
-          >
-            تسجيل الخروج
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-
   // requireAuth تم نقله إلى الأعلى (قبل early returns) لإصلاح React Error #300
 
   // ── Guard: show auth screen if not logged in AND not in guest mode ──

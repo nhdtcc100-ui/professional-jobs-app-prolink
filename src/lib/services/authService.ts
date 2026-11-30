@@ -6,6 +6,17 @@ import { sanitizeInput, validateEmail, validatePassword } from '../security/inpu
 
 // Admin privileges are changed only through the server-authorized prolink_set_user_access RPC.
 
+const PUBLIC_PROFILE_COLUMNS = [
+  'id', 'name', 'avatar_url', 'cover_url', 'role', 'title', 'display_title',
+  'specialty', 'company_name', 'bio', 'location', 'skills', 'is_pro',
+  'is_available', 'open_to', 'is_active', 'created_at', 'website',
+].join(',');
+
+const normalizeProfileRole = (role: unknown): 'seeker' | 'employer' | 'freelancer' =>
+  role === 'employer' || role === 'freelancer' ? role : 'seeker';
+
+let profileRpcUnavailable = false;
+
 /**
  * 📨 Email Confirmation Flow
  * ─────────────────────────────────────────────────────────────────────────────
@@ -153,22 +164,22 @@ export const authService = {
         .maybeSingle();
 
       if (existing) {
-        if (userData.role && !existing.role) {
-          await supabase.from('profiles').update({ role: userData.role }).eq('id', userId);
+        if (!existing.role && userData.role) {
+          await supabase.from('profiles').update({ role: normalizeProfileRole(userData.role) }).eq('id', userId);
         }
         return;
       }
 
-      // إنشاء profile مع الدور المختار
-      await supabase.from('profiles').insert({
+      const { error } = await supabase.from('profiles').insert({
         id: userId,
         name: sanitizeInput(userData.name, 100),
         email: userData.email,
         phone: userData.phone || '',
-        role: userData.role || 'seeker',
+        role: normalizeProfileRole(userData.role),
         is_pro: false,
         bio: ''
       } as any);
+      if (error) throw error;
     } catch (err) {
       // نتجاهل الأخطاء (ON CONFLICT في الـ Trigger يعالجها)
       console.warn('[authService.ensureProfile] Skipped:', (err as Error).message);
@@ -385,16 +396,31 @@ export const authService = {
 
   // ── Get Profile (admin status read from DB, never hardcoded) ─────────────────
   async getProfile(userId: string) {
-    let result = await supabase
-      .rpc('prolink_get_my_profile')
-      .maybeSingle() as any;
+    let result: any = { data: null, error: null };
 
-    if (result.error || !result.data) {
-      const fallback = await supabase
+    if (!profileRpcUnavailable) {
+      result = await supabase
+        .rpc('prolink_get_my_profile')
+        .maybeSingle() as any;
+      if (result.error?.status === 404 || result.error?.code === 'PGRST202') {
+        profileRpcUnavailable = true;
+      }
+    }
+
+    if (profileRpcUnavailable || result.error || !result.data) {
+      let fallback = await supabase
         .from('profiles')
         .select('*')
         .eq('id', userId)
         .maybeSingle() as any;
+      if (fallback.error) {
+        const publicFallback = await supabase
+          .from('profiles')
+          .select(PUBLIC_PROFILE_COLUMNS)
+          .eq('id', userId)
+          .maybeSingle() as any;
+        if (publicFallback.data || publicFallback.error) fallback = publicFallback;
+      }
       if (fallback.data || fallback.error) result = fallback;
     }
 
