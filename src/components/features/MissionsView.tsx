@@ -160,9 +160,15 @@ export function MissionsView({
     return () => window.removeEventListener('openJobsTab', handleOpenJobsTab);
   }, []);
 
+  const appUserRef = React.useRef(appUser);
+  React.useEffect(() => {
+    appUserRef.current = appUser;
+  }, [appUser]);
+
   // ── Applications ─────────────────────────────────────────────────────────────
   const fetchApplications = React.useCallback(async () => {
-    if (!appUser?.id) { setAppsLoading(false); return; }
+    const latestUser = appUserRef.current || appUser;
+    if (!latestUser?.id) { setAppsLoading(false); return; }
     setAppsLoading(true);
 
     // Safety timeout — if stuck for 5s, stop loading
@@ -311,41 +317,42 @@ export function MissionsView({
           const employerName = empUser?.name || companyName;
           const employerCover = empUser?.coverUrl || (empUser as any)?.cover_url || job?.image_url || app.jobs?.image_url || null;
           // 🛡️ ضمان توفر بيانات الباحث عن عمل كاملة عند عرض تفاصيل الطلب المرسل (للمراجعة أو التعديل)
+          const currentSeeker: any = appUserRef.current || appUser || {};
           const rawData = app.applicant_data || {};
           const mergedSeekerCv = {
-            ...((appUser as any)?.cv_data || (appUser as any)?.atsCV || {}),
+            ...(currentSeeker?.cv_data || currentSeeker?.atsCV || {}),
             ...(rawData.cv_data || rawData.atsCV || {}),
           };
           const seekerWorks =
-            (Array.isArray(rawData.prevWorks) && rawData.prevWorks.length > 0 ? rawData.prevWorks : null) ||
-            (Array.isArray(rawData.workExperiences) && rawData.workExperiences.length > 0 ? rawData.workExperiences : null) ||
+            (Array.isArray(rawData.prevWorks) && (rawData.prevWorks.length > 0 || rawData.isATSVerified) ? rawData.prevWorks : null) ||
+            (Array.isArray(rawData.workExperiences) && (rawData.workExperiences.length > 0 || rawData.isATSVerified) ? rawData.workExperiences : null) ||
             (Array.isArray(mergedSeekerCv.workExperiences) && mergedSeekerCv.workExperiences.length > 0 ? mergedSeekerCv.workExperiences : null) ||
-            (Array.isArray((appUser as any)?.work_experiences) && (appUser as any).work_experiences.length > 0 ? (appUser as any).work_experiences : null) ||
-            (Array.isArray((appUser as any)?.workExperiences) && (appUser as any).workExperiences.length > 0 ? (appUser as any).workExperiences : null) ||
+            (Array.isArray(currentSeeker?.work_experiences) && currentSeeker.work_experiences.length > 0 ? currentSeeker.work_experiences : null) ||
+            (Array.isArray(currentSeeker?.workExperiences) && currentSeeker.workExperiences.length > 0 ? currentSeeker.workExperiences : null) ||
             [];
           const seekerLangs =
             (Array.isArray(rawData.languages) && rawData.languages.length > 0 ? rawData.languages : null) ||
             (Array.isArray(mergedSeekerCv.languages) && mergedSeekerCv.languages.length > 0 ? mergedSeekerCv.languages : null) ||
-            (appUser as any)?.languages ||
+            currentSeeker?.languages ||
             [];
           const enrichedApplicantData = {
             ...rawData,
-            name: rawData.name || appUser.name || (appUser as any).fullName || '',
-            avatar: rawData.avatar || appUser.avatar || '',
-            phone: rawData.phone || appUser.phone || '',
-            email: rawData.email || appUser.email || '',
-            location: rawData.location || appUser.location || '',
-            title: rawData.title || appUser.title || (appUser as any).headline || '',
-            industry: rawData.industry || appUser.industry || '',
-            bio: rawData.bio || appUser.bio || '',
-            experience: rawData.experience || app.experience || mergedSeekerCv.experienceText || (appUser as any).experience || '',
-            education: rawData.education || app.education || mergedSeekerCv.educationText || (appUser as any).education || '',
-            skills: rawData.skills || app.skills || mergedSeekerCv.skills || appUser.skills || [],
+            name: rawData.name !== undefined ? rawData.name : (currentSeeker.name || currentSeeker.fullName || ''),
+            avatar: rawData.avatar || currentSeeker.avatar || '',
+            phone: rawData.phone !== undefined ? rawData.phone : (currentSeeker.phone || ''),
+            email: rawData.email !== undefined ? rawData.email : (currentSeeker.email || ''),
+            location: rawData.location !== undefined ? rawData.location : (currentSeeker.location || ''),
+            title: rawData.title !== undefined ? rawData.title : (currentSeeker.title || currentSeeker.headline || ''),
+            industry: rawData.industry !== undefined ? rawData.industry : (currentSeeker.industry || ''),
+            bio: rawData.bio !== undefined ? rawData.bio : (currentSeeker.bio || ''),
+            experience: rawData.experience !== undefined ? rawData.experience : (app.experience ?? mergedSeekerCv.experienceText ?? currentSeeker.experience ?? ''),
+            education: rawData.education !== undefined ? rawData.education : (app.education ?? mergedSeekerCv.educationText ?? currentSeeker.education ?? ''),
+            skills: rawData.skills !== undefined ? rawData.skills : (app.skills ?? mergedSeekerCv.skills ?? currentSeeker.skills ?? []),
             prevWorks: seekerWorks,
             workExperiences: seekerWorks,
             languages: seekerLangs,
             cv_data: Object.keys(mergedSeekerCv).length > 0 ? mergedSeekerCv : null,
-            cvUrl: app.cv_url || rawData.cvUrl || rawData.cv_url || (appUser as any).cvUrl || (appUser as any).cv_url || '',
+            cvUrl: app.cv_url || rawData.cvUrl || rawData.cv_url || currentSeeker.cvUrl || currentSeeker.cv_url || '',
           };
           return {
             ...app,
@@ -463,7 +470,7 @@ export function MissionsView({
         setSentApplications(prev => prev.map(mergeUpdated));
         setIncomingApplications(prev => prev.map(mergeUpdated));
       }
-      fetchApplications();
+      setTimeout(() => fetchApplications(), 350);
     };
     window.addEventListener('prolink_application_updated', onAppUpdated);
 

@@ -194,7 +194,13 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
 
   const handleSubmit = async () => {
     if (!appUser || !applyingJob) return;
-    if (!editingApplication) {
+    if (editingApplication) {
+      const ownerId = editingApplication.applicant_id || (editingApplication as any).applicantId;
+      if (ownerId && ownerId !== appUser.id) {
+        addToast('لا يحق لك تعديل هذا الطلب — التعديل متاح لصاحب الطلب فقط 🔒', 'error');
+        return;
+      }
+    } else {
       if (!isJobActive(applyingJob)) {
         addToast('عذراً، تم إغلاق التقديم على هذه الوظيفة من قِبل صاحب العمل 🔒', 'error');
         return;
@@ -262,14 +268,16 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
         ? (formattedPrevWorks ? `${cleanedExperience}\n\n--- خبرات سابقة ---\n${formattedPrevWorks}` : cleanedExperience)
         : (formattedPrevWorks || '');
 
+      const nowIso = new Date().toISOString();
+      const isEditMode = Boolean(editingApplication);
       const finalName = applicantName.trim() || appUser.name || (appUser as any).fullName || '';
-      const finalPhone = applicantPhone.trim() || (appUser as any).phone || '';
-      const finalTitle = applicantTitle.trim() || (appUser as any).title || (appUser as any).headline || '';
-      const finalLocation = applicantLocation.trim() || (appUser as any).location || '';
+      const finalPhone = isEditMode ? applicantPhone.trim() : (applicantPhone.trim() || (appUser as any).phone || '');
+      const finalTitle = isEditMode ? applicantTitle.trim() : (applicantTitle.trim() || (appUser as any).title || (appUser as any).headline || '');
+      const finalLocation = isEditMode ? applicantLocation.trim() : (applicantLocation.trim() || (appUser as any).location || '');
       const finalEmail = applicantEmail.trim() || appUser.email || '';
-      const finalIndustry = applicantIndustry.trim() || (appUser as any).industry || '';
-      const finalBio = applicantBio.trim() || (appUser as any).bio || '';
-      const finalEducation = cvEducation.trim() || (editingApplication ? '' : ((appUser as any).education || ''));
+      const finalIndustry = isEditMode ? applicantIndustry.trim() : (applicantIndustry.trim() || (appUser as any).industry || '');
+      const finalBio = isEditMode ? applicantBio.trim() : (applicantBio.trim() || (appUser as any).bio || '');
+      const finalEducation = cvEducation.trim() || (isEditMode ? '' : ((appUser as any).education || ''));
 
       const normalizedWorkExps = prevWorks.map((pw, idx) => ({
         id: `work-${idx}-${Date.now()}`,
@@ -284,18 +292,22 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
 
       const finalAtsCV = {
         ...(atsCV || {}),
+        name: finalName,
         fullName: finalName,
         title: finalTitle,
         email: finalEmail,
         phone: finalPhone,
         location: finalLocation,
         summary: finalBio,
+        bio: finalBio,
         experienceText: fullExperience || cleanedExperience,
+        education: finalEducation,
         educationText: finalEducation,
         skills: applicantSkills,
         languages: atsCV?.languages || (appUser as any).languages || ['العربية'],
         prevWorks,
         workExperiences: normalizedWorkExps,
+        updatedAt: nowIso,
       };
 
       const applicantDataPayload: any = {
@@ -307,7 +319,7 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
         phone: finalPhone,
         email: finalEmail,
         bio: finalBio,
-        experience: fullExperience || (editingApplication ? '' : ((appUser as any).experience || '')),
+        experience: fullExperience || (isEditMode ? '' : ((appUser as any).experience || '')),
         education: finalEducation,
         skills: applicantSkills,
         cvUrl: cvUrl || '',
@@ -329,6 +341,7 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
           education: finalEducation,
           skills: applicantSkills,
           applicant_data: applicantDataPayload,
+          updated_at: nowIso,
         };
 
         const { data: updatedRows, error: updateError } = await jobService.updateApplication(
@@ -348,6 +361,8 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
         if (!updatedRows || (Array.isArray(updatedRows) && updatedRows.length === 0)) {
           throw new Error('تعذر حفظ التعديلات على الخادم: تأكد من تسجيل الدخول وصلاحيات الطلب');
         }
+
+        const serverRow = Array.isArray(updatedRows) ? updatedRows[0] : updatedRows;
 
         // 🔔 Send immediate notification to employer that applicant updated their application
         const employerId = resolvedEmployerId;
@@ -375,7 +390,7 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
                 sub_tab: 'requests'
               },
               read: false,
-              created_at: new Date().toISOString()
+              created_at: nowIso
             }]);
           } catch (notifErr) {
             console.warn('Employer notification warning:', notifErr);
@@ -386,32 +401,55 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
         succeeded = true;
         const mergedUpdatedApp = {
           ...editingApplication,
+          ...(serverRow && typeof serverRow === 'object' ? serverRow : {}),
           ...updatePayload,
           experience: fullExperience,
           education: finalEducation,
           skills: applicantSkills,
           applicantName: finalName,
+          applicant_data: {
+            ...(editingApplication.applicant_data || {}),
+            ...((serverRow && serverRow.applicant_data) || {}),
+            ...applicantDataPayload,
+          },
         };
         try {
           window.dispatchEvent(new CustomEvent('prolink_application_updated', { detail: mergedUpdatedApp }));
-          // 🔄 Sync updated personal info back to the global appUser state
-          const profileFields: Record<string, any> = {};
-          if (applicantDataPayload.name !== undefined)     profileFields.name     = applicantDataPayload.name;
-          if (applicantDataPayload.phone !== undefined)    profileFields.phone    = applicantDataPayload.phone;
-          if (applicantDataPayload.title !== undefined)    profileFields.title    = applicantDataPayload.title;
-          if (applicantDataPayload.location !== undefined) profileFields.location = applicantDataPayload.location;
-          if (applicantDataPayload.bio !== undefined)      profileFields.bio      = applicantDataPayload.bio;
-          if (applicantDataPayload.industry !== undefined) profileFields.industry = applicantDataPayload.industry;
-          if (fullExperience)  profileFields.experience = fullExperience;
-          if (finalEducation)  profileFields.education  = finalEducation;
-          if (applicantSkills?.length) profileFields.skills = applicantSkills;
-          if (Object.keys(profileFields).length > 0) {
-            window.dispatchEvent(new CustomEvent('prolink_profile_updated', { detail: profileFields }));
+          window.dispatchEvent(new CustomEvent('prolink_cv_updated', { detail: finalAtsCV }));
+          // 🔄 Sync ALL updated personal & CV fields back to the global appUser state
+          const profileFields: Record<string, any> = {
+            name: finalName,
+            phone: finalPhone,
+            title: finalTitle,
+            display_title: finalTitle,
+            displayTitle: finalTitle,
+            location: finalLocation,
+            bio: finalBio,
+            industry: finalIndustry,
+            experience: fullExperience,
+            education: finalEducation,
+            skills: applicantSkills,
+            prevWorks,
+            prev_works: prevWorks,
+            workExperiences: normalizedWorkExps,
+            work_experiences: normalizedWorkExps,
+            languages: finalAtsCV.languages,
+            cv_data: finalAtsCV,
+            cvData: finalAtsCV,
+            cv_updated_at: nowIso,
+            updated_at: nowIso,
+          };
+          if (cvUrl) {
+            profileFields.cv_url = cvUrl;
+            profileFields.cvUrl = cvUrl;
           }
+          window.dispatchEvent(new CustomEvent('prolink_profile_updated', { detail: profileFields }));
         } catch (_) {}
-        addToast('تم حفظ التعديلات وإشعار صاحب العمل بنجاح! 🚀', 'success');
+        addToast('تم حفظ التعديلات وتحديث ملفك الشخصي وإشعار صاحب العمل بنجاح! 🚀', 'success');
         setSubmitError(null);
         setCvFileObj(null);
+        setIsApplying(false);
+        setIsUploadingCv(false);
         if (onEditSaved) {
           onEditSaved(mergedUpdatedApp);
         }

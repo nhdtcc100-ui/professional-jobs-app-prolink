@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import {
@@ -287,30 +287,65 @@ function ApplicationsListViewContent({
   const [deletedAppIds, setDeletedAppIds] = useState<Set<string>>(new Set());
 
   const rawApps = Array.isArray(incomingApplications) ? incomingApplications : [];
-  const safeApps = rawApps
-    .filter(a => a && !deletedAppIds.has(a.id))
-    .map(a => editedAppsMap[a.id]
-      ? {
-          ...a,
-          ...editedAppsMap[a.id],
-          applicant_data: {
-            ...(a.applicant_data || {}),
-            ...(editedAppsMap[a.id]?.applicant_data || {}),
-          },
-        }
-      : a);
+  // ✅ Fix: useMemo ensures safeApps rebuilds whenever editedAppsMap or deletedAppIds change,
+  // so the card reflects saved edits immediately without a full data refresh.
+  const safeApps = useMemo(
+    () =>
+      rawApps
+        .filter(a => a && !deletedAppIds.has(a.id))
+        .map(a => {
+          const edited = editedAppsMap[a.id];
+          if (!edited) return a;
+          return {
+            ...a,
+            ...edited,
+            applicant_data: {
+              ...(a.applicant_data || {}),
+              ...(edited.applicant_data || {}),
+            },
+          };
+        }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [incomingApplications, editedAppsMap, deletedAppIds]
+  );
+
+  const isApplicationOwner = (app: any) =>
+    Boolean(appUser?.id && (!app?.applicant_id || app.applicant_id === appUser.id));
 
   const openEditModal = (app: any) => {
-    const resolved = editedAppsMap[app.id] ? { ...app, ...editedAppsMap[app.id] } : app;
+    if (!isApplicationOwner(app)) {
+      addToast('لا يحق لك تعديل هذا الطلب — التعديل متاح لصاحب الطلب فقط 🔒', 'error');
+      return;
+    }
+    const edited = editedAppsMap[app.id];
+    const resolved = edited
+      ? {
+          ...app,
+          ...edited,
+          applicant_data: {
+            ...(app.applicant_data || {}),
+            ...(edited.applicant_data || {}),
+          },
+        }
+      : app;
     const data = resolved.applicant_data || {};
     const cvData = data.cv_data || data.atsCV || {};
     setEditingApp(resolved);
-    setEditCoverLetter(resolved.cover_letter || '');
-    setEditExperience(data.experience || resolved.experience || cvData.experienceText || appUser?.experience || '');
-    setEditEducation(data.education || resolved.education || cvData.educationText || appUser?.education || '');
-    setEditPhone(data.phone || appUser?.phone || '');
+    setEditCoverLetter(resolved.cover_letter ?? '');
+    setEditExperience(
+      data.experience !== undefined
+        ? data.experience
+        : (resolved.experience ?? cvData.experienceText ?? appUser?.experience ?? '')
+    );
+    setEditEducation(
+      data.education !== undefined
+        ? data.education
+        : (resolved.education ?? cvData.educationText ?? appUser?.education ?? '')
+    );
+    setEditPhone(data.phone !== undefined ? data.phone : (appUser?.phone ?? ''));
     setEditCvFileObj(null);
     setIsUploadingEditCv(false);
+    setIsSavingEdit(false);
     // إغلاق overlay التفاصيل إذا كان مفتوحاً لتجنب التداخل
     setSelectedAppIndex(null);
     if (setIsEditingApp) setIsEditingApp(true);
@@ -320,6 +355,7 @@ function ApplicationsListViewContent({
     setEditingApp(null);
     setEditCvFileObj(null);
     setIsUploadingEditCv(false);
+    setIsSavingEdit(false);
     if (setIsEditingApp) setIsEditingApp(false);
   };
 
@@ -495,14 +531,18 @@ function ApplicationsListViewContent({
     const appCvWorks = normalizeWorkHistory(appCvData.workExperiences || appCvData.prevWorks || appCvData.experiences);
     const profWorks = normalizeWorkHistory(profile?.prevWorks || profile?.work_experiences || profile?.workExperiences);
     const profCvWorks = normalizeWorkHistory(profileCvData.workExperiences || profileCvData.prevWorks || profileCvData.experiences);
+    const hasExplicitWorks = data.isATSVerified && (Array.isArray(data.prevWorks) || Array.isArray(data.workExperiences));
     const workHistory = appWorks.length > 0 ? appWorks
       : appWorkExps.length > 0 ? appWorkExps
+      : hasExplicitWorks ? []
       : appCvWorks.length > 0 ? appCvWorks
       : profWorks.length > 0 ? profWorks
       : profCvWorks;
 
     const rawSkills =
-      (Array.isArray(data.skills) ? (data.skills.length > 0 ? data.skills : null) : (typeof data.skills === 'string' && data.skills.trim() ? data.skills : null)) ||
+      (Array.isArray(data.skills)
+        ? (data.skills.length > 0 || data.isATSVerified ? data.skills : null)
+        : (typeof data.skills === 'string' && data.skills.trim() ? data.skills : null)) ||
       ((app as any).skills && (Array.isArray((app as any).skills) ? (app as any).skills.length > 0 : Boolean(String((app as any).skills).trim())) ? (app as any).skills : null) ||
       (mergedCvData.skills && (Array.isArray(mergedCvData.skills) ? mergedCvData.skills.length > 0 : Boolean(mergedCvData.skills)) ? mergedCvData.skills : null) ||
       profile?.skills ||
@@ -510,10 +550,10 @@ function ApplicationsListViewContent({
 
     const languages = normalizeLanguages(data.languages || mergedCvData.languages || profile?.languages);
     const experienceSummary =
-      data.experience ||
-      (app as any).experience ||
-      mergedCvData.experienceText ||
-      profile?.experience ||
+      (data.experience !== undefined ? data.experience : undefined) ??
+      (app as any).experience ??
+      mergedCvData.experienceText ??
+      profile?.experience ??
       (workHistory.length > 0
         ? workHistory.map(w => `${w.role || ''}${w.company ? ` - ${w.company}` : ''}${w.period ? ` (${w.period})` : ''}`).filter(Boolean).join('\n')
         : '');
@@ -522,15 +562,15 @@ function ApplicationsListViewContent({
       ...profile,
       ...data,
       id: app.applicant_id || profile?.id || data.id,
-      name: data.name || (app as any).applicantName || profile?.name || profile?.full_name || 'متقدم',
+      name: (data.name !== undefined ? data.name : undefined) || (app as any).applicantName || profile?.name || profile?.full_name || 'متقدم',
       avatar: data.avatar || profile?.avatar || profile?.avatar_url || '',
-      phone: data.phone || mergedCvData.phone || profile?.phone || '',
-      email: data.email || mergedCvData.email || profile?.email || '',
-      location: data.location || mergedCvData.location || profile?.location || '',
-      title: data.title || mergedCvData.title || profile?.title || profile?.job_title || profile?.headline || '',
-      bio: data.bio || mergedCvData.summary || profile?.bio || '',
+      phone: data.phone !== undefined ? data.phone : (mergedCvData.phone || profile?.phone || ''),
+      email: data.email !== undefined ? data.email : (mergedCvData.email || profile?.email || ''),
+      location: data.location !== undefined ? data.location : (mergedCvData.location || profile?.location || ''),
+      title: data.title !== undefined ? data.title : (mergedCvData.title || profile?.title || profile?.job_title || profile?.headline || ''),
+      bio: data.bio !== undefined ? data.bio : (mergedCvData.summary || profile?.bio || ''),
       experience: experienceSummary,
-      education: data.education || (app as any).education || mergedCvData.educationText || profile?.education || '',
+      education: data.education !== undefined ? data.education : ((app as any).education || mergedCvData.educationText || profile?.education || ''),
       skills: rawSkills,
       prevWorks: workHistory,
       workHistory,
@@ -983,23 +1023,30 @@ function ApplicationsListViewContent({
                                   <Briefcase size={10} /> {isSentView ? (employerInfo.name || (app as any).company || (app.jobs as any)?.company || 'الشركة المعلنة') : (app.jobTitle || app.jobs?.title || app.job?.title)}
                                 </p>
 
-                              {/* Status badge for sent applications */}
+                              {/* Status badge & live edited summary for sent applications */}
                               {isSentView && (
-                                <div className="mt-1.5 mb-1 flex items-center gap-1.5 flex-wrap">
-                                  {isApproved(app.status) && (
-                                    <span className="inline-flex items-center gap-1 px-3 py-1 bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 rounded-xl text-[10px] font-black">
-                                      <CheckCircle size={12} /> تم قبول طلبك بنجاح 🎉
-                                    </span>
-                                  )}
-                                  {isRejected(app.status) && (
-                                    <span className="inline-flex items-center gap-1 px-3 py-1 bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300 rounded-xl text-[10px] font-black">
-                                      <XCircle size={12} /> تم الاعتذار عن الطلب 😔
-                                    </span>
-                                  )}
-                                  {isPending(app.status) && (
-                                    <span className="inline-flex items-center gap-1 px-3 py-1 bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 rounded-xl text-[10px] font-black">
-                                      <Clock size={12} /> قيد المراجعة والانتظار ⏳
-                                    </span>
+                                <div className="mt-1.5 mb-1.5 space-y-1.5">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    {isApproved(app.status) && (
+                                      <span className="inline-flex items-center gap-1 px-3 py-1 bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 rounded-xl text-[10px] font-black">
+                                        <CheckCircle size={12} /> تم قبول طلبك بنجاح 🎉
+                                      </span>
+                                    )}
+                                    {isRejected(app.status) && (
+                                      <span className="inline-flex items-center gap-1 px-3 py-1 bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300 rounded-xl text-[10px] font-black">
+                                        <XCircle size={12} /> تم الاعتذار عن الطلب 😔
+                                      </span>
+                                    )}
+                                    {isPending(app.status) && (
+                                      <span className="inline-flex items-center gap-1 px-3 py-1 bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 rounded-xl text-[10px] font-black">
+                                        <Clock size={12} /> قيد المراجعة والانتظار ⏳
+                                      </span>
+                                    )}
+                                  </div>
+                                  {(resolved.title || resolved.phone || app.cover_letter) && (
+                                    <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400 line-clamp-1">
+                                      {[resolved.title, resolved.phone, app.cover_letter].filter(Boolean).join(' • ')}
+                                    </p>
                                   )}
                                 </div>
                               )}
@@ -1111,17 +1158,19 @@ function ApplicationsListViewContent({
                                 <span>عرض طلبي</span>
                               </button>
 
-                              <button
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  openEditModal(app);
-                                }}
-                                className="py-2.5 px-3 bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-900/50 rounded-xl text-[10px] font-black flex items-center justify-center gap-1.5 active:scale-95 border border-blue-200/50 dark:border-blue-800/50 cursor-pointer"
-                                title="تعديل خطاب التقديم والبيانات"
-                              >
-                                <Edit2 size={13} />
-                                <span>تعديل</span>
-                              </button>
+                              {isApplicationOwner(app) && (
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    openEditModal(app);
+                                  }}
+                                  className="py-2.5 px-3 bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-900/50 rounded-xl text-[10px] font-black flex items-center justify-center gap-1.5 active:scale-95 border border-blue-200/50 dark:border-blue-800/50 cursor-pointer"
+                                  title="تعديل خطاب التقديم والبيانات"
+                                >
+                                  <Edit2 size={13} />
+                                  <span>تعديل</span>
+                                </button>
+                              )}
 
                               {app.status === 'approved' && canUseMessaging && (
                                 <button
@@ -1527,7 +1576,7 @@ function ApplicationsListViewContent({
                             <User size={14} className="text-blue-600 dark:text-blue-400" />
                             {isSentView ? 'بياناتك المرسلة في الطلب (للمراجعة والتعديل)' : 'بيانات الاتصال والتواصل المباشر'}
                           </h4>
-                          {isSentView && (
+                          {isSentView && isApplicationOwner(app) && (
                             <button
                               type="button"
                               onClick={() => openEditModal(app)}
@@ -2054,14 +2103,16 @@ function ApplicationsListViewContent({
                                 return null;
                               })()}
 
-                              {/* Edit My Application Button */}
-                              <button
-                                type="button"
-                                onClick={() => openEditModal(app)}
-                                className="flex-1 min-w-[130px] py-3.5 bg-blue-600 hover:bg-blue-700 text-white rounded-2xl text-xs font-black transition-all flex items-center justify-center gap-2 shadow-lg shadow-blue-500/25 active:scale-95 cursor-pointer"
-                              >
-                                <Edit2 size={15} /> تعديل بيانات طلبي
-                              </button>
+                              {/* Edit My Application Button (Owner Only) */}
+                              {isApplicationOwner(app) && (
+                                <button
+                                  type="button"
+                                  onClick={() => openEditModal(app)}
+                                  className="flex-1 min-w-[130px] py-3.5 bg-blue-600 hover:bg-blue-700 text-white rounded-2xl text-xs font-black transition-all flex items-center justify-center gap-2 shadow-lg shadow-blue-500/25 active:scale-95 cursor-pointer"
+                                >
+                                  <Edit2 size={15} /> تعديل بيانات طلبي
+                                </button>
+                              )}
 
                               {/* Withdraw / Delete My Application */}
                               <button
@@ -2144,7 +2195,6 @@ function ApplicationsListViewContent({
                 setEditedAppsMap(prev => ({ ...prev, [editingApp.id]: updatedApp }));
               }
               closeEditModal();
-              if ((window as any).refreshApplications) (window as any).refreshApplications();
             }}
           />
         )}

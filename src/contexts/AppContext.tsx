@@ -1124,17 +1124,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => window.removeEventListener('prolink_role_updated', onRoleUpdated);
   }, [user?.id]);
 
-  // 🔄 Merge profile fields updated via application edit back into appUser
+  // 🔄 Merge profile fields updated via application edit back into appUser, allUsers, and local cache
   useEffect(() => {
     const onProfileUpdated = (e: any) => {
       const fields = e.detail as Record<string, any>;
       if (fields && typeof fields === 'object' && Object.keys(fields).length > 0) {
-        setAppUser((prev: any) => prev ? { ...prev, ...fields } : prev);
+        setAppUser((prev: any) => {
+          if (!prev) return prev;
+          const next = { ...prev, ...fields };
+          try {
+            localStorage.setItem('prolink_cached_user', JSON.stringify(next));
+          } catch {}
+          return next;
+        });
+        setAllUsers((prev: any[]) => {
+          const targetId = user?.id;
+          if (!targetId || !Array.isArray(prev)) return prev;
+          return prev.map(u => (u.id === targetId ? { ...u, ...fields } : u));
+        });
       }
     };
     window.addEventListener('prolink_profile_updated', onProfileUpdated);
     return () => window.removeEventListener('prolink_profile_updated', onProfileUpdated);
-  }, []);
+  }, [user?.id]);
 
   const fetchAllData = async (silent = false, explicitUserId?: string, force = false) => {
     if (isFetchingAllData.current) {

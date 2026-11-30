@@ -838,26 +838,28 @@ export const NotificationPanel: React.FC<NotificationPanelProps> = ({
         onClick={handleClosePanel} 
       />
       
-      {/* نافذة الإشعارات العائمة — متناسبة حجمياً مع أبعاد الشاشة ومحجوزة بين الشريط العلوي والسفلي */}
-      <motion.div
-        initial={{ opacity: 0, y: -12, scale: 0.95 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        exit={{ opacity: 0, y: -12, scale: 0.95 }}
-        transition={{ type: 'spring', stiffness: 420, damping: 30 }}
-        className="fixed left-3 right-3 sm:left-auto sm:right-6 md:right-10 z-[10000] pointer-events-auto shadow-2xl"
+      {/* نافذة الإشعارات العائمة — تتوسط الشاشة بمسافة متساوية من اليمين واليسار */}
+      <div
+        className="fixed inset-0 z-[10000] pointer-events-none flex items-center justify-center px-4 sm:px-6"
         style={{
-          top: 'calc(env(safe-area-inset-top, 0px) + var(--topbar-h, 64px) + clamp(0.25rem, 1vh, 0.625rem))',
-          width: 'min(calc(100vw - 1.5rem), clamp(18rem, 90vw, 28rem))',
-          maxWidth: 'calc(100vw - 1.5rem)',
+          paddingTop: 'calc(env(safe-area-inset-top, 0px) + var(--topbar-h, 64px) + 0.5rem)',
+          paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 5rem)',
         }}
       >
-        <div
-          className="bg-white/98 dark:bg-slate-900/98 backdrop-blur-2xl rounded-[1.5rem] sm:rounded-[2rem] shadow-2xl border border-slate-200/90 dark:border-slate-800 overflow-hidden ring-1 ring-black/10 flex flex-col"
-          style={{
-            maxHeight: 'min(calc(100dvh - 10rem), 85dvh)',
-            minHeight: '12rem',
-          }}
+        <motion.div
+          initial={{ opacity: 0, y: -12, scale: 0.95 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: -12, scale: 0.95 }}
+          transition={{ type: 'spring', stiffness: 420, damping: 30 }}
+          className="w-full max-w-[28rem] mx-auto pointer-events-auto shadow-2xl rounded-[1.5rem] sm:rounded-[2rem]"
         >
+          <div
+            className="bg-white/98 dark:bg-slate-900/98 backdrop-blur-2xl rounded-[1.5rem] sm:rounded-[2rem] shadow-2xl border border-slate-200/90 dark:border-slate-800 overflow-hidden ring-1 ring-black/10 flex flex-col"
+            style={{
+              maxHeight: 'min(calc(100dvh - 11rem), 82dvh)',
+              minHeight: '12rem',
+            }}
+          >
           
           {/* Header */}
           <div className="px-[clamp(0.875rem,3vw,1.25rem)] pt-[clamp(0.75rem,2.5vw,1rem)] pb-[clamp(0.625rem,2vw,0.75rem)] flex items-center justify-between border-b border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50 shrink-0">
@@ -1016,8 +1018,9 @@ export const NotificationPanel: React.FC<NotificationPanelProps> = ({
             <span>إجمالي التنبيهات: {notifications.length}</span>
             <span>المقروءة: {readCount} • الجديدة: {unreadCount}</span>
           </div>
-        </div>
-      </motion.div>
+          </div>
+        </motion.div>
+      </div>
     </div>
   );
 

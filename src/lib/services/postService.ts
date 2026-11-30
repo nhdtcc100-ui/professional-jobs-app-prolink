@@ -3,6 +3,7 @@ import { Post, AppUser } from '../../types';
 import { sanitizeInput, sanitizeComment } from '../security/inputValidator';
 import { canUserPostAndInteract } from '../utils/roleUtils';
 import { generateUUID } from '../security/distributedId';
+import { schemaResilientRestMutation } from './supabaseRest';
 
 // âœ… Max content lengths to prevent payload abuse
 const MAX_POST_LENGTH = 5000;
@@ -146,39 +147,47 @@ export const postService = {
       rowToInsert.original_content       = postData.original_content     || null;
     }
 
-    // 3. إدراج مباشر مع مهلة 12 ثانية
-    try {
-      const { data, error } = await Promise.race([
-        (supabase.from('posts') as any).insert([rowToInsert]).select(),
-        new Promise<{ data: null; error: Error }>((_, rej) =>
-          setTimeout(() => rej(new Error('TIMEOUT: createPost (12s)')), 12_000)
-        ),
-      ]);
+    // 3. إدراج مباشر عبر REST مع AbortController وتجديد التوكن التلقائي (تجاوز أقفال supabase-js)
+    const isDataUrlImage = typeof rowToInsert.image_url === 'string' && rowToInsert.image_url.startsWith('data:');
+    const preferMode = isDataUrlImage ? 'return=minimal' : 'return=representation';
 
-      if (error) {
-        // أخطاء لا تستوجب إعادة المحاولة (UUID خاطئ، FK مفقود، تكرار، عمود مجهول)
-        const noRetry = ['23503', '22P02', '23505', '42703'].includes((error as any).code);
+    try {
+      let restRes = await schemaResilientRestMutation({
+        table: 'posts',
+        method: 'POST',
+        payload: rowToInsert,
+        prefer: preferMode,
+        timeoutMs: 15_000,
+      });
+
+      if (restRes.error) {
+        const code = String((restRes.error as any).code || '');
+        const noRetry = ['23503', '22P02', '23505', '42703', '42501'].includes(code);
         if (noRetry) {
-          console.error('[createPost] DB constraint error (no retry):', error);
-          return { data: null, error };
+          console.error('[createPost] DB constraint/policy error (no retry):', restRes.error);
+          return { data: null, error: restRes.error };
         }
-        // خطأ شبكة — محاولة ثانية وأخيرة بعد 1.5 ثانية بـ UUID جديد
-        console.warn('[createPost] DB error on first attempt, retrying once:', error);
-        await new Promise(r => setTimeout(r, 1500));
+        // محاولة ثانية لمرة واحدة عند خطأ شبكة/مهلة مؤقتة
+        console.warn('[createPost] First attempt failed, retrying once:', restRes.error);
+        await new Promise(r => setTimeout(r, 800));
         rowToInsert.id = generateUUID();
-        const retry = await Promise.race([
-          (supabase.from('posts') as any).insert([rowToInsert]).select(),
-          new Promise<{ data: null; error: Error }>((_, rej) =>
-            setTimeout(() => rej(new Error('TIMEOUT: createPost retry (12s)')), 12_000)
-          ),
-        ]);
-        if (!retry.error) this.invalidateCache();
-        const retData = Array.isArray(retry.data) ? retry.data[0] : (retry.data || rowToInsert);
-        return { data: retData, error: retry.error };
+        restRes = await schemaResilientRestMutation({
+          table: 'posts',
+          method: 'POST',
+          payload: rowToInsert,
+          prefer: preferMode,
+          timeoutMs: 15_000,
+        });
+      }
+
+      if (restRes.error) {
+        return { data: null, error: restRes.error };
       }
 
       this.invalidateCache();
-      const retData = Array.isArray(data) ? data[0] : (data || rowToInsert);
+      const retData = Array.isArray(restRes.data) && restRes.data.length > 0
+        ? restRes.data[0]
+        : rowToInsert;
       return { data: retData, error: null };
 
     } catch (err: any) {

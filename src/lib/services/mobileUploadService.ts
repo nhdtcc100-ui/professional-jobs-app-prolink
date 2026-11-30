@@ -21,10 +21,11 @@
  *    └─ [background] compact Base64 fallback for small files
  */
 
-import { supabase } from '../supabase';
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from '../supabase';
 import { generateUUID } from '../security/distributedId';
 import { snapshotFile, resolveMimeType } from './imageService';
 import { cvService } from './cvService';
+import { getEffectiveAccessToken, refreshAccessToken } from './supabaseRest';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -177,27 +178,38 @@ async function compressImageFile(
   });
 }
 
-/** Compact to base64 JPEG for DB storage fallback (single-pass, reuse compressed file) */
+const MAX_DB_BASE64_CHARS = 180_000;
+
+function readFileAsDataUrl(file: File): Promise<string | null> {
+  return new Promise(resolve => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+    reader.onerror = () => resolve(null);
+    reader.readAsDataURL(file);
+  });
+}
+
+/** Compact to base64 JPEG for DB storage fallback (strictly bounded <= 180KB to prevent DB timeouts) */
 async function toCompactBase64(file: File, type: UploadType = 'avatar'): Promise<string | null> {
   try {
-    let targetFile = file;
-    if (!(file as any).__isCompressed && file.size > 250 * 1024) {
-      const maxDim = (type === 'cover' || type === 'post-image') ? 800 : THUMB_MAX_DIM;
-      const quality = (type === 'cover' || type === 'post-image') ? 0.75 : THUMB_QUALITY;
-      targetFile = await compressImageFile(file, maxDim, quality);
+    const firstDim = (type === 'cover' || type === 'post-image') ? 600 : THUMB_MAX_DIM;
+    const firstQuality = (type === 'cover' || type === 'post-image') ? 0.65 : THUMB_QUALITY;
+    let targetFile = file.size > 110 * 1024
+      ? await compressImageFile(file, firstDim, firstQuality)
+      : file;
+
+    let dataUrl = await readFileAsDataUrl(targetFile);
+    if (dataUrl && dataUrl.length > MAX_DB_BASE64_CHARS) {
+      const tighter = await compressImageFile(targetFile, 440, 0.50);
+      dataUrl = await readFileAsDataUrl(tighter);
     }
-    return new Promise(resolve => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result as string);
-      reader.onerror = () => resolve(null);
-      reader.readAsDataURL(targetFile);
-    });
+    return dataUrl;
   } catch {
     return null;
   }
 }
 
-/** Upload a file to Supabase Storage with multi-bucket retry */
+/** Upload a file directly to Supabase Storage via REST fetch (bypasses supabase-js locks on iOS/Windows) */
 async function uploadToStorage(
   file: File,
   userId: string,
@@ -212,34 +224,60 @@ async function uploadToStorage(
   }
   const fileName = `${userId}/${uuid}.${ext}`;
 
-  // Non-blocking background session refresh
-  supabase.auth.getSession().catch(() => {});
+  let buffer: ArrayBuffer;
+  try {
+    buffer = await file.arrayBuffer();
+  } catch {
+    return null;
+  }
 
-  // Fast bucket upload (3s max per bucket) with immediate Base64 fallback on failure
+  let token = await getEffectiveAccessToken();
+  let refreshedOnce = false;
   const targetBuckets = buckets.slice(0, 2);
+
   for (const bucket of targetBuckets) {
-    try {
-      const uploadPromise = supabase.storage
-        .from(bucket)
-        .upload(fileName, file, { contentType, upsert: true, cacheControl: '3600' });
+    const uploadUrl = `${SUPABASE_URL}/storage/v1/object/${bucket}/${fileName}`;
+    for (let retry = 0; retry < 2; retry++) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), UPLOAD_TIMEOUT);
+      try {
+        const res = await fetch(uploadUrl, {
+          method: 'POST',
+          headers: {
+            apikey: SUPABASE_ANON_KEY,
+            Authorization: `Bearer ${token}`,
+            'Content-Type': contentType,
+            'x-upsert': 'true',
+          },
+          body: buffer,
+          signal: controller.signal,
+        });
+        clearTimeout(timer);
 
-      const timeoutPromise = new Promise<{ data: any; error: any }>((_, reject) =>
-        setTimeout(() => reject(new Error(`Storage timeout – bucket: ${bucket}`)), UPLOAD_TIMEOUT)
-      );
-
-      const { error } = await Promise.race([uploadPromise, timeoutPromise]);
-
-      if (!error) {
-        const { data } = supabase.storage.from(bucket).getPublicUrl(fileName);
-        if (data?.publicUrl) {
-          const sep = data.publicUrl.includes('?') ? '&' : '?';
-          return `${data.publicUrl}${sep}t=${uuid}`;
+        if (res.ok) {
+          return `${SUPABASE_URL}/storage/v1/object/public/${bucket}/${fileName}?t=${uuid}`;
         }
-      } else {
-        console.warn(`[mobileUpload] bucket '${bucket}' failed:`, error.message);
+
+        if (!refreshedOnce && (res.status === 401 || res.status === 403)) {
+          refreshedOnce = true;
+          const fresh = await refreshAccessToken(3500);
+          if (fresh && fresh !== token) {
+            token = fresh;
+            continue;
+          }
+        }
+
+        const errText = await res.text().catch(() => `HTTP ${res.status}`);
+        console.warn(`[mobileUpload] bucket '${bucket}' failed (${res.status}):`, errText);
+        break;
+      } catch (err: any) {
+        clearTimeout(timer);
+        const isAbort = err?.name === 'AbortError';
+        console.warn(`[mobileUpload] bucket '${bucket}' exception:`, err?.message || err);
+        // Network timed out — avoid waiting another 8s on a second bucket
+        if (isAbort) return null;
+        break;
       }
-    } catch (err: any) {
-      console.warn(`[mobileUpload] bucket '${bucket}' exception:`, err?.message || err);
     }
   }
   return null;

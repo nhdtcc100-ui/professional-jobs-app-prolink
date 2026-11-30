@@ -1,4 +1,5 @@
-import { supabase, SUPABASE_URL, SUPABASE_ANON_KEY, AUTH_STORAGE_KEY, LEGACY_AUTH_STORAGE_KEY } from '../supabase';
+import { supabase } from '../supabase';
+import { schemaResilientRestMutation } from './supabaseRest';
 import { logger } from '../logger';
 import { threatEngine } from '../security/threatEngine';
 import { validateName } from '../security/inputValidator';
@@ -291,8 +292,14 @@ export const profileService = {
     if (updates.bio !== undefined)         dbUpdates.bio           = updates.bio;
     if (updates.companyName !== undefined) dbUpdates.company_name  = updates.companyName;
     if (updates.location !== undefined)    dbUpdates.location      = updates.location;
-    if (updates.industry !== undefined)    dbUpdates.title         = updates.industry;  // ← المسمى الوظيفي يُخزَّن في حقل title
+    if (updates.industry !== undefined) {
+      dbUpdates.industry = updates.industry;
+      if (updates.title === undefined && updates.display_title === undefined) {
+        dbUpdates.title = updates.industry; // ← المسمى الوظيفي يُخزَّن في حقل title عند عدم تمرير title
+      }
+    }
     if (updates.title !== undefined)       dbUpdates.title         = updates.title;
+    if (updates.headline !== undefined)    dbUpdates.headline      = updates.headline;
     if (updates.website !== undefined)     dbUpdates.website       = updates.website;
     if (updates.avatar !== undefined)      dbUpdates.avatar_url    = updates.avatar;
     if (updates.avatar_url !== undefined)  dbUpdates.avatar_url    = updates.avatar_url;
@@ -301,6 +308,11 @@ export const profileService = {
     if (updates.experience !== undefined)  dbUpdates.experience    = updates.experience;
     if (updates.education !== undefined)   dbUpdates.education     = updates.education;
     if (updates.skills !== undefined)      dbUpdates.skills        = updates.skills;
+    if (updates.languages !== undefined)   dbUpdates.languages     = updates.languages;
+    if (updates.prevWorks !== undefined)   dbUpdates.prev_works    = updates.prevWorks;
+    if (updates.prev_works !== undefined)  dbUpdates.prev_works    = updates.prev_works;
+    if (updates.workExperiences !== undefined)  dbUpdates.work_experiences = updates.workExperiences;
+    if (updates.work_experiences !== undefined) dbUpdates.work_experiences = updates.work_experiences;
     if (updates.phone !== undefined)       dbUpdates.phone         = updates.phone;
     if (updates.cvUrl !== undefined)      dbUpdates.cv_url        = updates.cvUrl;
     if (updates.cv_url !== undefined)     dbUpdates.cv_url        = updates.cv_url;
@@ -330,7 +342,14 @@ export const profileService = {
     // 🛡️ WAF Real-Time Threat Inspection before writing to database
     for (const [key, val] of Object.entries(dbUpdates)) {
       // Skip image URLs, document URLs, JSON data, and base64 payloads from text XSS inspection
-      if (key === 'avatar_url' || key === 'cover_url' || key === 'cv_url' || key === 'cv_data') continue;
+      if (
+        key === 'avatar_url' ||
+        key === 'cover_url' ||
+        key === 'cv_url' ||
+        key === 'cv_data' ||
+        key === 'prev_works' ||
+        key === 'work_experiences'
+      ) continue;
       const strVal = Array.isArray(val) ? val.join(' ') : typeof val === 'string' ? val : '';
       if (!strVal) continue;
       if (strVal.startsWith('data:image/') || strVal.startsWith('data:application/') || strVal.startsWith('http://') || strVal.startsWith('https://')) continue;
@@ -367,63 +386,21 @@ export const profileService = {
       }
     }
 
-    let result: any = null;
-    const supabaseUrl = SUPABASE_URL;
-    const supabaseAnonKey = SUPABASE_ANON_KEY;
-
-    // 1. Direct REST PATCH — ultra-fast, bypasses navigator.locks & supabase-js client deadlock (50ms)
-    let token = supabaseAnonKey;
-    try {
-      const raw = localStorage.getItem(AUTH_STORAGE_KEY) ||
-                  localStorage.getItem(LEGACY_AUTH_STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        token = parsed?.access_token || parsed?.currentSession?.access_token || supabaseAnonKey;
-      }
-    } catch (_) {}
-
     const nowIso = new Date().toISOString();
     const safeDbUpdates: Record<string, any> = { ...dbUpdates, updated_at: nowIso };
 
-    // Schema-resilient REST PATCH: automatically strips any unmigrated optional column on PGRST204
-    for (let attempt = 0; attempt < 6; attempt++) {
-      try {
-        const res = await fetch(`${supabaseUrl}/rest/v1/profiles?id=eq.${userId}`, {
-          method: 'PATCH',
-          headers: {
-            'apikey': supabaseAnonKey,
-            'Authorization': `Bearer ${token}`,
-            'Content-Type': 'application/json',
-            'Prefer': 'return=representation',
-          },
-          body: JSON.stringify(safeDbUpdates),
-        });
+    // 1. Direct schema-resilient REST PATCH — bypasses supabase-js locks and strips unmigrated columns
+    let result: any = await schemaResilientRestMutation({
+      table: 'profiles',
+      method: 'PATCH',
+      query: `id=eq.${encodeURIComponent(userId)}`,
+      payload: safeDbUpdates,
+      prefer: 'return=representation',
+      timeoutMs: 8000,
+    });
 
-        if (res.ok) {
-          const rows = await res.json().catch(() => []);
-          if (Array.isArray(rows) && rows.length > 0) {
-            result = { data: rows, error: null };
-          }
-          break;
-        }
-
-        const errJson = await res.json().catch(() => null);
-        const errMsg = String(errJson?.message || errJson?.details || '');
-        const missingColMatch = errMsg.match(/Could not find the '([^']+)' column/i);
-        if (res.status === 400 && missingColMatch?.[1] && safeDbUpdates[missingColMatch[1]] !== undefined) {
-          logger.warn(`[profileService] Stripping unmigrated column '${missingColMatch[1]}' and retrying PATCH`);
-          delete safeDbUpdates[missingColMatch[1]];
-          continue;
-        }
-        break;
-      } catch (fetchErr) {
-        logger.warn('[profileService] Direct REST PATCH failed, falling back to client:', fetchErr);
-        break;
-      }
-    }
-
-    // 2. Client fallback only if direct REST didn't return rows
-    if (!result || !result.data || result.data.length === 0) {
+    // 2. Client fallback only if direct REST had a transport/network failure
+    if ((!result?.data || result.data.length === 0) && !result?.status) {
       try {
         result = await Promise.race([
           supabase.from('profiles').update(safeDbUpdates).eq('id', userId).select('id'),
@@ -449,6 +426,9 @@ export const profileService = {
             display_title: updates.display_title || updates.displayTitle || syncedTitle || parsed.display_title,
             cv_data: updates.cv_data || updates.cvData || parsed.cv_data,
             cvData: updates.cv_data || updates.cvData || parsed.cvData,
+            workExperiences: updates.workExperiences ?? updates.work_experiences ?? parsed.workExperiences,
+            work_experiences: updates.work_experiences ?? updates.workExperiences ?? parsed.work_experiences,
+            prevWorks: updates.prevWorks ?? updates.prev_works ?? parsed.prevWorks,
             updated_at: nowIso,
             avatar: updates.avatar || updates.avatar_url || parsed.avatar,
             avatar_url: updates.avatar || updates.avatar_url || parsed.avatar_url,

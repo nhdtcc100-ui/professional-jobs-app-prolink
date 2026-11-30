@@ -125,10 +125,16 @@ export const PostBox: React.FC<PostBoxProps> = ({ avatar, appUser, addToast, sea
     // ✅ 2. ضبط نوع المنشور: منشور صورة
     setUploadType(prev => (prev === 'article' && articleTitle.trim()) ? 'article' : 'photo');
 
-    // ✅ 3. إنشاء نسخة احتياطية Base64 خفيفة فوراً في الـ RAM (< 30ms) لضمان عدم التعليق أبداً
-    imageService.createCompactBase64Thumbnail(file, 720, 0.72)
-      .then(b64 => {
-        if (b64) compactBase64Ref.current = b64;
+    // ✅ 3. إنشاء نسخة احتياطية Base64 خفيفة فوراً في الـ RAM (≤ 180KB لضمان عدم حدوث timeout في DB)
+    imageService.createCompactBase64Thumbnail(file, 540, 0.64)
+      .then(async b64 => {
+        if (!b64) return;
+        if (b64.length > 180_000) {
+          const tighter = await imageService.compactBase64(b64, 420, 0.50).catch(() => null);
+          compactBase64Ref.current = tighter || b64;
+        } else {
+          compactBase64Ref.current = b64;
+        }
       })
       .catch(() => {});
 
@@ -267,6 +273,9 @@ export const PostBox: React.FC<PostBoxProps> = ({ avatar, appUser, addToast, sea
     const postAttachment = attachment;
     const postVideoUrl = videoUrl;
     const postSelectedFile = selectedFile;
+    const prevRawContent = content;
+    const prevArticleTitle = articleTitle;
+    const prevUploadType = uploadType;
 
     // 1. Reset UI Immediately
     setContent('');
@@ -299,12 +308,12 @@ export const PostBox: React.FC<PostBoxProps> = ({ avatar, appUser, addToast, sea
 
       // 🚀 مخطط هندسي فوري كمخطط تليجرام/واتساب: لا انتظار دقيقة أو دقيقتين أبداً
       if ((postType === 'photo' || postType === 'article') && (postSelectedFile || postAttachment)) {
-        // إذا كان رفع Storage قيد التنفيذ بالخلفية، ننتظر كحد أقصى 4.5 ثوانٍ
+        // إذا كان رفع Storage قيد التنفيذ بالخلفية، ننتظر كحد أقصى 5 ثوانٍ
         if (!finalImageUrl && backgroundUploadPromiseRef.current) {
           try {
             await Promise.race([
               backgroundUploadPromiseRef.current,
-              new Promise((r) => setTimeout(r, 4500))
+              new Promise((r) => setTimeout(r, 5000))
             ]);
             finalImageUrl = uploadedImageUrlRef.current || null;
           } catch (_) {}
@@ -315,21 +324,31 @@ export const PostBox: React.FC<PostBoxProps> = ({ avatar, appUser, addToast, sea
           finalImageUrl = compactBase64Ref.current;
         }
 
-        // إذا لم تكن جاهزة، استخرج Base64 سريع من الملف أو المعاينة
+        // إذا لم تكن جاهزة، استخرج Base64 سريع ومضغوط جداً من الملف أو المعاينة
         if (!finalImageUrl && postSelectedFile) {
           try {
-            finalImageUrl = await imageService.createCompactBase64Thumbnail(postSelectedFile, 640, 0.70);
+            finalImageUrl = await imageService.createCompactBase64Thumbnail(postSelectedFile, 480, 0.58);
           } catch {}
         } else if (!finalImageUrl && postAttachment) {
-          if (!postAttachment.startsWith('blob:') && postAttachment.length <= 200_000) {
+          if (!postAttachment.startsWith('blob:') && postAttachment.length <= 180_000) {
             finalImageUrl = postAttachment;
           } else {
             try {
-              finalImageUrl = await imageService.compactBase64(postAttachment, 640, 0.70);
+              finalImageUrl = await imageService.compactBase64(postAttachment, 480, 0.58);
             } catch {
               finalImageUrl = null;
             }
           }
+        }
+
+        // 🛡️ ضمان صارم لحجم Base64 (≤ 180KB) لتفادي رفض/تأخير قاعدة البيانات
+        if (finalImageUrl && finalImageUrl.startsWith('data:') && finalImageUrl.length > 180_000) {
+          const shrunk = await imageService.compactBase64(finalImageUrl, 400, 0.48).catch(() => null);
+          if (shrunk) finalImageUrl = shrunk;
+        }
+
+        if (!finalImageUrl && !postContent.trim()) {
+          throw new Error('تعذر تجهيز الصورة للنشر. يرجى إعادة اختيار الصورة والمحاولة مرة أخرى.');
         }
       }
 
@@ -359,6 +378,8 @@ export const PostBox: React.FC<PostBoxProps> = ({ avatar, appUser, addToast, sea
 
       postService.invalidateCache();
       uploadedImageUrlRef.current = null;
+      compactBase64Ref.current = null;
+      backgroundUploadPromiseRef.current = null;
 
       // Update post in state with final DB URLs (matching newPostId)
       setPosts(prev => prev.map(p => p.id === newPostId ? {
@@ -372,8 +393,15 @@ export const PostBox: React.FC<PostBoxProps> = ({ avatar, appUser, addToast, sea
       addToast('تم النشر بنجاح! 🚀');
     } catch (e: any) {
       console.error(e);
-      addToast('فشل الإرسال: ' + e.message, 'error');
+      addToast('فشل الإرسال: ' + (e?.message || 'خطأ في الاتصال'), 'error');
       setPosts(prev => prev.filter(p => p.id !== newPostId));
+      // استعادة النص والمرفق حتى لا يفقد المستخدم منشوره ويمكنه إعادة المحاولة فوراً
+      setContent(prevRawContent);
+      setArticleTitle(prevArticleTitle);
+      setAttachment(postAttachment);
+      setSelectedFile(postSelectedFile);
+      setVideoUrl(postVideoUrl);
+      setUploadType(prevUploadType);
     } finally {
       isPostingRef.current = false;
       setIsPosting(false);
@@ -456,7 +484,14 @@ export const PostBox: React.FC<PostBoxProps> = ({ avatar, appUser, addToast, sea
                   <img src={attachment} className="w-full h-56 object-cover" alt="Attachment" />
                 )}
                 <button 
-                  onClick={() => setAttachment(null)} 
+                  onClick={() => {
+                    setAttachment(null);
+                    setSelectedFile(null);
+                    uploadedImageUrlRef.current = null;
+                    compactBase64Ref.current = null;
+                    backgroundUploadPromiseRef.current = null;
+                    setIsUploadingMedia(false);
+                  }} 
                   className="absolute top-4 left-4 p-2 bg-black/60 text-white rounded-full hover:bg-red-600 transition-colors shadow-lg backdrop-blur-md"
                 >
                   <Plus className="rotate-45" size={20} />
