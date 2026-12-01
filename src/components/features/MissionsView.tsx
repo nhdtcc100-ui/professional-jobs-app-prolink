@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Plus, Search, Briefcase, BookOpen, Sparkles, RefreshCw, MapPin } from 'lucide-react';
-import { jobService } from '../../lib/services/jobService';
+import { jobService, decodeAppMetaFromCoverLetter } from '../../lib/services/jobService';
 import { courseService } from '../../lib/services/courseService';
 import { filterAndRankJobs } from '../../lib/services/matchingService';
 import { supabase } from '../../lib/supabase';
@@ -178,14 +178,14 @@ export function MissionsView({
       let incomingRes = await (supabase as any)
         .from('job_applications')
         .select('*, jobs(title, company, description, requirements), applicant:profiles!applicant_id(*)')
-        .eq('employer_id', appUser.id)
+        .eq('employer_id', latestUser.id)
         .order('created_at', { ascending: false });
 
       if (incomingRes.error) {
         incomingRes = await (supabase as any)
           .from('job_applications')
           .select('*, jobs(title, company, description, requirements)')
-          .eq('employer_id', appUser.id)
+          .eq('employer_id', latestUser.id)
           .order('created_at', { ascending: false });
       }
 
@@ -212,6 +212,7 @@ export function MissionsView({
         }
 
         setIncomingApplications((incoming as any[]).map((app: any) => {
+          const decoded = decodeAppMetaFromCoverLetter(app.cover_letter);
           const job = app.jobs || jobs.find((j: any) => j.id === app.job_id);
           const cachedProfile = allUsers.find((u: any) => u.id === app.applicant_id) || {};
           const userProfile: any = {
@@ -219,14 +220,17 @@ export function MissionsView({
             ...(fetchedProfilesMap[app.applicant_id] || {}),
             ...(app.applicant || {}),
           };
-          const rawAppData = app.applicant_data || {};
+          const rawAppData = {
+            ...(decoded.meta?.applicant_data || {}),
+            ...(app.applicant_data || {}),
+          };
           const mergedCvData: any = {
             ...(userProfile?.cv_data || userProfile?.atsCV || {}),
             ...(rawAppData.cv_data || rawAppData.atsCV || {}),
           };
           const resolvedWorks =
-            (Array.isArray(rawAppData.prevWorks) && rawAppData.prevWorks.length > 0 ? rawAppData.prevWorks : null) ||
-            (Array.isArray(rawAppData.workExperiences) && rawAppData.workExperiences.length > 0 ? rawAppData.workExperiences : null) ||
+            (Array.isArray(rawAppData.prevWorks) && (rawAppData.prevWorks.length > 0 || rawAppData.isATSVerified) ? rawAppData.prevWorks : null) ||
+            (Array.isArray(rawAppData.workExperiences) && (rawAppData.workExperiences.length > 0 || rawAppData.isATSVerified) ? rawAppData.workExperiences : null) ||
             (Array.isArray(mergedCvData.workExperiences) && mergedCvData.workExperiences.length > 0 ? mergedCvData.workExperiences : null) ||
             (Array.isArray(mergedCvData.prevWorks) && mergedCvData.prevWorks.length > 0 ? mergedCvData.prevWorks : null) ||
             (Array.isArray(userProfile?.work_experiences) && userProfile.work_experiences.length > 0 ? userProfile.work_experiences : null) ||
@@ -234,23 +238,26 @@ export function MissionsView({
             (Array.isArray(userProfile?.prevWorks) && userProfile.prevWorks.length > 0 ? userProfile.prevWorks : null) ||
             [];
           const resolvedSkills =
-            (Array.isArray(rawAppData.skills) ? (rawAppData.skills.length > 0 ? rawAppData.skills : null) : (typeof rawAppData.skills === 'string' && rawAppData.skills.trim() ? rawAppData.skills : null)) ||
+            (Array.isArray(rawAppData.skills) ? (rawAppData.skills.length > 0 || rawAppData.isATSVerified ? rawAppData.skills : null) : (typeof rawAppData.skills === 'string' && rawAppData.skills.trim() ? rawAppData.skills : null)) ||
+            (decoded.meta?.skills && Array.isArray(decoded.meta.skills) ? decoded.meta.skills : null) ||
             (app.skills && (Array.isArray(app.skills) ? app.skills.length > 0 : Boolean(String(app.skills).trim())) ? app.skills : null) ||
             (mergedCvData.skills && (Array.isArray(mergedCvData.skills) ? mergedCvData.skills.length > 0 : Boolean(mergedCvData.skills)) ? mergedCvData.skills : null) ||
             userProfile?.skills ||
             [];
           const resolvedExp =
-            rawAppData.experience ||
-            app.experience ||
-            mergedCvData.experienceText ||
-            userProfile?.experience ||
-            '';
+            rawAppData.experience !== undefined ? rawAppData.experience :
+            (decoded.meta?.experience !== undefined ? decoded.meta.experience :
+            (app.experience ??
+            mergedCvData.experienceText ??
+            userProfile?.experience ??
+            ''));
           const resolvedEdu =
-            rawAppData.education ||
-            app.education ||
-            mergedCvData.educationText ||
-            userProfile?.education ||
-            '';
+            rawAppData.education !== undefined ? rawAppData.education :
+            (decoded.meta?.education !== undefined ? decoded.meta.education :
+            (app.education ??
+            mergedCvData.educationText ??
+            userProfile?.education ??
+            ''));
           const resolvedLangs =
             (Array.isArray(rawAppData.languages) && rawAppData.languages.length > 0 ? rawAppData.languages : null) ||
             (Array.isArray(mergedCvData.languages) && mergedCvData.languages.length > 0 ? mergedCvData.languages : null) ||
@@ -260,13 +267,13 @@ export function MissionsView({
           const applicantData = {
             ...userProfile,
             ...rawAppData,
-            name: rawAppData.name || userProfile?.name || userProfile?.full_name || 'متقدم',
-            avatar: rawAppData.avatar || userProfile?.avatar || userProfile?.avatar_url || null,
-            phone: rawAppData.phone || mergedCvData.phone || userProfile?.phone || '',
-            email: rawAppData.email || mergedCvData.email || userProfile?.email || '',
-            location: rawAppData.location || mergedCvData.location || userProfile?.location || '',
-            title: rawAppData.title || mergedCvData.title || userProfile?.title || userProfile?.job_title || userProfile?.headline || '',
-            bio: rawAppData.bio || mergedCvData.summary || userProfile?.bio || '',
+            name: rawAppData.name || app.applicant_name || userProfile?.name || userProfile?.full_name || 'متقدم',
+            avatar: rawAppData.avatar || app.applicant_avatar || userProfile?.avatar || userProfile?.avatar_url || null,
+            phone: rawAppData.phone !== undefined ? rawAppData.phone : (mergedCvData.phone || userProfile?.phone || ''),
+            email: rawAppData.email !== undefined ? rawAppData.email : (mergedCvData.email || userProfile?.email || ''),
+            location: rawAppData.location !== undefined ? rawAppData.location : (mergedCvData.location || userProfile?.location || ''),
+            title: rawAppData.title !== undefined ? rawAppData.title : (mergedCvData.title || userProfile?.title || userProfile?.job_title || userProfile?.headline || ''),
+            bio: rawAppData.bio !== undefined ? rawAppData.bio : (mergedCvData.summary || userProfile?.bio || ''),
             experience: resolvedExp,
             education: resolvedEdu,
             skills: resolvedSkills,
@@ -278,6 +285,7 @@ export function MissionsView({
           };
           return {
             ...app,
+            cover_letter: decoded.coverLetter,
             applicant: userProfile,
             experience: resolvedExp,
             education: resolvedEdu,
@@ -295,14 +303,14 @@ export function MissionsView({
       let sentRes = await (supabase as any)
         .from('job_applications')
         .select('*, jobs(id, title, company, description, requirements, employer_id, image_url, location, salary, job_type, is_active)')
-        .eq('applicant_id', appUser.id)
+        .eq('applicant_id', latestUser.id)
         .order('created_at', { ascending: false });
 
       if (sentRes.error) {
         sentRes = await (supabase as any)
           .from('job_applications')
           .select('*')
-          .eq('applicant_id', appUser.id)
+          .eq('applicant_id', latestUser.id)
           .order('created_at', { ascending: false });
       }
 
@@ -310,6 +318,7 @@ export function MissionsView({
 
       if (sent) {
         setSentApplications((sent as any[]).map((app: any) => {
+          const decoded = decodeAppMetaFromCoverLetter(app.cover_letter);
           const job = jobs.find(j => j.id === app.job_id) || app.jobs;
           const empId = app.employer_id || job?.employer_id || job?.user_id;
           const empUser = allUsers.find(u => u.id === empId);
@@ -317,8 +326,11 @@ export function MissionsView({
           const employerName = empUser?.name || companyName;
           const employerCover = empUser?.coverUrl || (empUser as any)?.cover_url || job?.image_url || app.jobs?.image_url || null;
           // 🛡️ ضمان توفر بيانات الباحث عن عمل كاملة عند عرض تفاصيل الطلب المرسل (للمراجعة أو التعديل)
-          const currentSeeker: any = appUserRef.current || appUser || {};
-          const rawData = app.applicant_data || {};
+          const currentSeeker: any = appUserRef.current || latestUser || {};
+          const rawData = {
+            ...(decoded.meta?.applicant_data || {}),
+            ...(app.applicant_data || {}),
+          };
           const mergedSeekerCv = {
             ...(currentSeeker?.cv_data || currentSeeker?.atsCV || {}),
             ...(rawData.cv_data || rawData.atsCV || {}),
@@ -335,9 +347,21 @@ export function MissionsView({
             (Array.isArray(mergedSeekerCv.languages) && mergedSeekerCv.languages.length > 0 ? mergedSeekerCv.languages : null) ||
             currentSeeker?.languages ||
             [];
+          const resolvedSeekerExp =
+            rawData.experience !== undefined ? rawData.experience :
+            (decoded.meta?.experience !== undefined ? decoded.meta.experience :
+            (app.experience ?? mergedSeekerCv.experienceText ?? currentSeeker.experience ?? ''));
+          const resolvedSeekerEdu =
+            rawData.education !== undefined ? rawData.education :
+            (decoded.meta?.education !== undefined ? decoded.meta.education :
+            (app.education ?? mergedSeekerCv.educationText ?? currentSeeker.education ?? ''));
+          const resolvedSeekerSkills =
+            rawData.skills !== undefined ? rawData.skills :
+            (decoded.meta?.skills !== undefined ? decoded.meta.skills :
+            (app.skills ?? mergedSeekerCv.skills ?? currentSeeker.skills ?? []));
           const enrichedApplicantData = {
             ...rawData,
-            name: rawData.name !== undefined ? rawData.name : (currentSeeker.name || currentSeeker.fullName || ''),
+            name: rawData.name !== undefined ? rawData.name : (app.applicant_name || currentSeeker.name || currentSeeker.fullName || ''),
             avatar: rawData.avatar || currentSeeker.avatar || '',
             phone: rawData.phone !== undefined ? rawData.phone : (currentSeeker.phone || ''),
             email: rawData.email !== undefined ? rawData.email : (currentSeeker.email || ''),
@@ -345,9 +369,9 @@ export function MissionsView({
             title: rawData.title !== undefined ? rawData.title : (currentSeeker.title || currentSeeker.headline || ''),
             industry: rawData.industry !== undefined ? rawData.industry : (currentSeeker.industry || ''),
             bio: rawData.bio !== undefined ? rawData.bio : (currentSeeker.bio || ''),
-            experience: rawData.experience !== undefined ? rawData.experience : (app.experience ?? mergedSeekerCv.experienceText ?? currentSeeker.experience ?? ''),
-            education: rawData.education !== undefined ? rawData.education : (app.education ?? mergedSeekerCv.educationText ?? currentSeeker.education ?? ''),
-            skills: rawData.skills !== undefined ? rawData.skills : (app.skills ?? mergedSeekerCv.skills ?? currentSeeker.skills ?? []),
+            experience: resolvedSeekerExp,
+            education: resolvedSeekerEdu,
+            skills: resolvedSeekerSkills,
             prevWorks: seekerWorks,
             workExperiences: seekerWorks,
             languages: seekerLangs,
@@ -356,6 +380,10 @@ export function MissionsView({
           };
           return {
             ...app,
+            cover_letter: decoded.coverLetter,
+            experience: resolvedSeekerExp,
+            education: resolvedSeekerEdu,
+            skills: resolvedSeekerSkills,
             applicant_data: enrichedApplicantData,
             jobTitle: job?.title || app.jobs?.title || 'وظيفة مهنية',
             company: companyName,
@@ -386,39 +414,33 @@ export function MissionsView({
         const row = payload.new || payload.old;
         const eventType = payload.eventType || payload.type;
 
+        const mergeRealtimeRow = (a: any) => {
+          if (a.id !== row.id) return a;
+          const decoded = row.cover_letter !== undefined ? decodeAppMetaFromCoverLetter(row.cover_letter) : null;
+          const nextAppData = {
+            ...(a.applicant_data || {}),
+            ...(decoded?.meta?.applicant_data || {}),
+            ...(row.applicant_data || {}),
+          };
+          return {
+            ...a,
+            status: row.status ?? a.status,
+            cover_letter: decoded ? decoded.coverLetter : a.cover_letter,
+            cv_url: row.cv_url ?? a.cv_url,
+            experience: row.experience ?? decoded?.meta?.experience ?? a.experience,
+            education: row.education ?? decoded?.meta?.education ?? a.education,
+            skills: row.skills ?? decoded?.meta?.skills ?? a.skills,
+            applicant_data: nextAppData,
+          };
+        };
+
         // ⚡ تحديث فوري لحالة وبيانات الطلبات المرسلة (للباحث عن عمل) بدون الانتظار لـ fetchApplications
         if (eventType === 'UPDATE' && row?.applicant_id === appUser.id) {
-          setSentApplications(prev => prev.map((a: any) =>
-            a.id === row.id
-              ? {
-                  ...a,
-                  status: row.status ?? a.status,
-                  cover_letter: row.cover_letter ?? a.cover_letter,
-                  cv_url: row.cv_url ?? a.cv_url,
-                  experience: row.experience ?? a.experience,
-                  education: row.education ?? a.education,
-                  skills: row.skills ?? a.skills,
-                  applicant_data: row.applicant_data ? { ...(a.applicant_data || {}), ...row.applicant_data } : a.applicant_data,
-                }
-              : a
-          ));
+          setSentApplications(prev => prev.map(mergeRealtimeRow));
         }
         // ⚡ تحديث فوري للطلبات الواردة (لصاحب العمل) عند تقديم جديد أو تعديل الطلب
         if (eventType === 'UPDATE' && row?.employer_id === appUser.id) {
-          setIncomingApplications(prev => prev.map((a: any) =>
-            a.id === row.id
-              ? {
-                  ...a,
-                  status: row.status ?? a.status,
-                  cover_letter: row.cover_letter ?? a.cover_letter,
-                  cv_url: row.cv_url ?? a.cv_url,
-                  experience: row.experience ?? a.experience,
-                  education: row.education ?? a.education,
-                  skills: row.skills ?? a.skills,
-                  applicant_data: row.applicant_data ? { ...(a.applicant_data || {}), ...row.applicant_data } : a.applicant_data,
-                }
-              : a
-          ));
+          setIncomingApplications(prev => prev.map(mergeRealtimeRow));
         }
         // إعادة تحميل كاملة لتحديث البيانات المرتبطة
         fetchApplications();
@@ -709,18 +731,36 @@ export function MissionsView({
     }
   };
 
-  const handleDeleteApplication = async (appId: string) => {
-    // ⚡ تحديث فوري فائق السرعة يزيل الطلب من القائمة بدون الحاجة لأي رفرش
-    setSentApplications(prev => prev.filter(a => a.id !== appId));
-    setIncomingApplications(prev => prev.filter(a => a.id !== appId));
+  const handleDeleteApplication = async (appIdOrIds: string | string[]) => {
+    const ids = (Array.isArray(appIdOrIds) ? appIdOrIds : [appIdOrIds]).filter(Boolean);
+    if (ids.length === 0) return;
+    const idSet = new Set(ids);
+    const isEmployerUser = isJobPoster(appUser);
+
+    // ⚡ تحديث فوري فائق السرعة يزيل الطلب/الطلبات من القائمة بدون الحاجة لأي رفرش
+    setSentApplications(prev => prev.filter(a => !idSet.has(a.id)));
+    setIncomingApplications(prev => prev.filter(a => !idSet.has(a.id)));
 
     try {
-      const { error } = await supabase.from('job_applications').delete().eq('id', appId);
-      if (error) throw error;
-      addToast('تم سحب الطلب بنجاح', 'success');
+      await withSessionRecovery(async () => {
+        const query = ids.length === 1
+          ? supabase.from('job_applications').delete().eq('id', ids[0]).select('id')
+          : supabase.from('job_applications').delete().in('id', ids).select('id');
+        const { data: deletedRows, error } = await query;
+        if (error) throw error;
+        if (!deletedRows || deletedRows.length === 0) {
+          throw new Error('تعذر حذف الطلب من الخادم — تأكد من الصلاحيات');
+        }
+        return deletedRows;
+      });
+      if (isEmployerUser) {
+        addToast(ids.length > 1 ? `تم حذف ${ids.length} طلبات بنجاح 🗑️` : 'تم حذف الطلب بنجاح 🗑️', 'success');
+      } else {
+        addToast(ids.length > 1 ? `تم سحب ${ids.length} طلبات بنجاح` : 'تم سحب الطلب بنجاح', 'success');
+      }
     } catch (e: any) {
       console.error('Error deleting application:', e);
-      addToast('تعذر سحب الطلب، يرجى المحاولة مرة أخرى', 'error');
+      addToast(isEmployerUser ? 'تعذر حذف الطلب، يرجى المحاولة مرة أخرى' : 'تعذر سحب الطلب، يرجى المحاولة مرة أخرى', 'error');
       fetchApplications();
     }
   };

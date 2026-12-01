@@ -364,7 +364,7 @@ const NotificationItemRow: React.FC<ItemRowProps> = ({
   idx
 }) => {
   const rowRef = useRef<HTMLDivElement>(null);
-  const { canUseMessaging } = useAppContext();
+  const { canUseMessaging, canUseNetwork } = useAppContext();
   const cfg = NOTIF_CONFIG[n.type] || NOTIF_CONFIG.default;
   const Icon = cfg.icon;
   const [isSwipedOut, setIsSwipedOut] = useState(false);
@@ -527,7 +527,7 @@ const NotificationItemRow: React.FC<ItemRowProps> = ({
           )}
 
           {/* ⚡ Quick Actions (أزرار تفاعلية مباشرة داخل كارد الإشعار) */}
-          {n.type === 'follow_request' && !isRead && (
+          {n.type === 'follow_request' && !isRead && canUseNetwork && (
             <div className="mt-2.5 flex items-center gap-2 pt-1">
               <button
                 onClick={(e) => { e.stopPropagation(); onAcceptSync(n); }}
@@ -545,7 +545,7 @@ const NotificationItemRow: React.FC<ItemRowProps> = ({
             </div>
           )}
 
-          {n.type === 'sync_approval' && sender && onSendMessage && canUseMessaging && (
+          {n.type === 'sync_approval' && sender && onSendMessage && canUseMessaging && canUseNetwork && (
             <div className="mt-2 flex items-center gap-2 pt-0.5">
               <button
                 onClick={(e) => { e.stopPropagation(); onSendMessage(sender); }}
@@ -630,7 +630,13 @@ export const NotificationPanel: React.FC<NotificationPanelProps> = ({
   bellButtonRef,
 }) => {
   const [filter, setFilter] = useState<'all' | 'unread' | 'connections' | 'jobs_social'>('all');
-  const { markNotificationAsRead, deleteReadNotifications, deleteAllNotifications, allUsers = [], setSelectedProfile, setSelectedChat } = useAppContext();
+  const { markNotificationAsRead, deleteReadNotifications, deleteAllNotifications, allUsers = [], setSelectedProfile, setSelectedChat, canUseNetwork } = useAppContext();
+
+  useEffect(() => {
+    if (!canUseNetwork && filter === 'connections') {
+      setFilter('all');
+    }
+  }, [canUseNetwork, filter]);
   const [resolvedSenders, setResolvedSenders] = useState<Record<string, AppUser>>({});
 
   // 🔍 جلب أسماء وصور مرسلي الإشعارات الغائبين عن الذاكرة المحلية من جدول profiles مباشرة
@@ -799,6 +805,11 @@ export const NotificationPanel: React.FC<NotificationPanelProps> = ({
     const sender = findNotificationSender(n);
 
     if (n.type === 'follow_request') { 
+      if (!canUseNetwork) {
+        addToast('ميزة التواصل والشبكة المهنية مغلقة حالياً من قِبل الإدارة 🔒', 'info');
+        handleClosePanel();
+        return;
+      }
       setActiveTab('network'); 
       handleClosePanel(); 
     } else if (n.type === 'sync_approval' && sender) {
@@ -979,7 +990,7 @@ export const NotificationPanel: React.FC<NotificationPanelProps> = ({
             {[
               { id: 'all', label: 'الكل', count: notifications.length },
               { id: 'unread', label: 'غير مقروءة', count: unreadCount, highlight: unreadCount > 0 },
-              { id: 'connections', label: 'التواصل 🤝' },
+              ...(canUseNetwork ? [{ id: 'connections', label: 'التواصل 🤝' }] : []),
               { id: 'jobs_social', label: 'الوظائف 💼' }
             ].map(f => {
               const active = filter === f.id;

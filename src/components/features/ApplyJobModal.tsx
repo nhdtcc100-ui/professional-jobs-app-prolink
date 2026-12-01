@@ -6,7 +6,7 @@ import {
   CheckCircle2, Send, Loader2, ArrowRight, GraduationCap, Clock, Globe, Plus, X
 } from 'lucide-react';
 import { Job, AppUser } from '../../types';
-import { jobService } from '../../lib/services/jobService';
+import { jobService, decodeAppMetaFromCoverLetter } from '../../lib/services/jobService';
 import { supabase } from '../../lib/supabase';
 import { isJobActive } from '../../lib/utils/jobCategoryUtils';
 
@@ -87,33 +87,39 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
 
   React.useEffect(() => {
     if (editingApplication) {
-      const d = editingApplication.applicant_data || {};
+      const decoded = decodeAppMetaFromCoverLetter(editingApplication.cover_letter ?? '');
+      const d = {
+        ...(decoded.meta?.applicant_data || {}),
+        ...(editingApplication.applicant_data || {}),
+      };
       const appCvData = d.cv_data || d.atsCV || {};
-      setApplicantName(d.name || appUser?.name || '');
-      setApplicantPhone(d.phone || appCvData.phone || (appUser as any)?.phone || '');
-      setApplicantLocation(d.location || appCvData.location || (appUser as any)?.location || '');
-      setApplicantTitle(d.title || appCvData.title || (appUser as any)?.title || (appUser as any)?.headline || '');
-      setApplicantEmail(d.email || appCvData.email || appUser?.email || '');
-      setApplicantIndustry(d.industry || (appUser as any)?.industry || '');
-      setApplicantBio(d.bio || appCvData.summary || (appUser as any)?.bio || '');
+      setApplicantName(d.name || editingApplication.applicant_name || appUser?.name || '');
+      setApplicantPhone(d.phone !== undefined ? d.phone : (appCvData.phone || (appUser as any)?.phone || ''));
+      setApplicantLocation(d.location !== undefined ? d.location : (appCvData.location || (appUser as any)?.location || ''));
+      setApplicantTitle(d.title !== undefined ? d.title : (appCvData.title || (appUser as any)?.title || (appUser as any)?.headline || ''));
+      setApplicantEmail(d.email !== undefined ? d.email : (appCvData.email || appUser?.email || ''));
+      setApplicantIndustry(d.industry !== undefined ? d.industry : ((appUser as any)?.industry || ''));
+      setApplicantBio(d.bio !== undefined ? d.bio : (appCvData.summary || (appUser as any)?.bio || ''));
 
       const mergedSkills = normalizeSkillsList(
-        (Array.isArray(d.skills) && d.skills.length > 0 ? d.skills : null) ||
+        (Array.isArray(d.skills) ? d.skills : null) ||
+        decoded.meta?.skills ||
         editingApplication.skills ||
         appCvData.skills ||
         (appUser as any)?.skills
       );
       setApplicantSkills(mergedSkills);
+      setNewSkillInput('');
 
-      setCvCoverLetter(editingApplication.cover_letter ?? '');
-      const rawExp = editingApplication.experience ?? d.experience ?? appCvData.experienceText ?? '';
+      setCvCoverLetter(decoded.coverLetter ?? '');
+      const rawExp = editingApplication.experience ?? decoded.meta?.experience ?? d.experience ?? appCvData.experienceText ?? '';
       setCvExperience(stripPrevWorksBlock(rawExp));
-      setCvEducation(editingApplication.education ?? d.education ?? appCvData.educationText ?? '');
+      setCvEducation(editingApplication.education ?? decoded.meta?.education ?? d.education ?? appCvData.educationText ?? '');
       setExistingCvUrl(editingApplication.cv_url || d.cvUrl || d.cv_url || (appUser as any)?.cv_url || (appUser as any)?.cvUrl || '');
 
       const existingPrevWorks =
-        (Array.isArray(d.prevWorks) && d.prevWorks.length > 0 ? d.prevWorks : null) ||
-        (Array.isArray(d.workExperiences) && d.workExperiences.length > 0 ? d.workExperiences : null) ||
+        (Array.isArray(d.prevWorks) ? d.prevWorks : null) ||
+        (Array.isArray(d.workExperiences) ? d.workExperiences : null) ||
         (Array.isArray(appCvData.workExperiences) && appCvData.workExperiences.length > 0 ? appCvData.workExperiences : null) ||
         (Array.isArray(appCvData.prevWorks) ? appCvData.prevWorks : []);
 
@@ -166,11 +172,17 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
   };
 
   const addSkill = () => {
-    const clean = newSkillInput.trim();
-    if (!clean) return;
-    if (!applicantSkills.some(s => s.toLowerCase() === clean.toLowerCase())) {
-      setApplicantSkills(prev => [...prev, clean]);
-    }
+    const items = newSkillInput.split(/[,\n،]+/).map(s => s.trim()).filter(Boolean);
+    if (items.length === 0) return;
+    setApplicantSkills(prev => {
+      const next = [...prev];
+      items.forEach(item => {
+        if (!next.some(s => s.toLowerCase() === item.toLowerCase())) {
+          next.push(item);
+        }
+      });
+      return next;
+    });
     setNewSkillInput('');
   };
 
@@ -270,6 +282,21 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
 
       const nowIso = new Date().toISOString();
       const isEditMode = Boolean(editingApplication);
+      const cleanCoverLetter = decodeAppMetaFromCoverLetter(cvCoverLetter).coverLetter;
+      const pendingTypedSkills = newSkillInput
+        .split(/[,\n،]+/)
+        .map(s => s.trim())
+        .filter(Boolean);
+      const effectiveSkills = [...applicantSkills];
+      pendingTypedSkills.forEach(item => {
+        if (!effectiveSkills.some(s => s.toLowerCase() === item.toLowerCase())) {
+          effectiveSkills.push(item);
+        }
+      });
+      if (pendingTypedSkills.length > 0) {
+        setApplicantSkills(effectiveSkills);
+        setNewSkillInput('');
+      }
       const finalName = applicantName.trim() || appUser.name || (appUser as any).fullName || '';
       const finalPhone = isEditMode ? applicantPhone.trim() : (applicantPhone.trim() || (appUser as any).phone || '');
       const finalTitle = isEditMode ? applicantTitle.trim() : (applicantTitle.trim() || (appUser as any).title || (appUser as any).headline || '');
@@ -303,7 +330,7 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
         experienceText: fullExperience || cleanedExperience,
         education: finalEducation,
         educationText: finalEducation,
-        skills: applicantSkills,
+        skills: effectiveSkills,
         languages: atsCV?.languages || (appUser as any).languages || ['العربية'],
         prevWorks,
         workExperiences: normalizedWorkExps,
@@ -321,7 +348,7 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
         bio: finalBio,
         experience: fullExperience || (isEditMode ? '' : ((appUser as any).experience || '')),
         education: finalEducation,
-        skills: applicantSkills,
+        skills: effectiveSkills,
         cvUrl: cvUrl || '',
         cv_url: cvUrl || '',
         prevWorks,
@@ -335,11 +362,11 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
       // ── If Editing existing application: update record cleanly preserving current status & ALL fields ──
       if (editingApplication) {
         const updatePayload: any = {
-          cover_letter: cvCoverLetter,
+          cover_letter: cleanCoverLetter,
           cv_url: cvUrl,
           experience: fullExperience,
           education: finalEducation,
-          skills: applicantSkills,
+          skills: effectiveSkills,
           applicant_data: applicantDataPayload,
           updated_at: nowIso,
         };
@@ -348,11 +375,11 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
           editingApplication.id,
           appUser.id,
           {
-            coverLetter: cvCoverLetter,
+            coverLetter: cleanCoverLetter,
             cvUrl,
             experience: fullExperience,
             education: finalEducation,
-            skills: applicantSkills,
+            skills: effectiveSkills,
             applicantData: applicantDataPayload,
           }
         );
@@ -403,9 +430,10 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
           ...editingApplication,
           ...(serverRow && typeof serverRow === 'object' ? serverRow : {}),
           ...updatePayload,
+          cover_letter: cleanCoverLetter,
           experience: fullExperience,
           education: finalEducation,
-          skills: applicantSkills,
+          skills: effectiveSkills,
           applicantName: finalName,
           applicant_data: {
             ...(editingApplication.applicant_data || {}),
@@ -428,7 +456,7 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
             industry: finalIndustry,
             experience: fullExperience,
             education: finalEducation,
-            skills: applicantSkills,
+            skills: effectiveSkills,
             prevWorks,
             prev_works: prevWorks,
             workExperiences: normalizedWorkExps,
@@ -460,11 +488,11 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
       console.log("💎 [UI_STEP_3] Calling service.applyToJob...");
       const applyResult = await jobService.applyToJob(appUser.id, applyingJob.employer_id!, {
         jobId: applyingJob.id,
-        coverLetter: cvCoverLetter,
+        coverLetter: cleanCoverLetter,
         cvUrl,
         experience: fullExperience,
         education: finalEducation,
-        skills: applicantSkills,
+        skills: effectiveSkills,
         applicantData: applicantDataPayload
       });
       
@@ -523,11 +551,11 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
           job_id: applyingJob.id,
           applicant_id: appUser.id,
           employer_id: applyingJob.employer_id,
-          cover_letter: cvCoverLetter,
+          cover_letter: cleanCoverLetter,
           cv_url: cvUrl,
           experience: fullExperience,
           education: finalEducation,
-          skills: applicantSkills,
+          skills: effectiveSkills,
           status: 'pending',
           created_at: new Date().toISOString(),
           jobTitle: applyingJob.title || 'وظيفة',
@@ -660,7 +688,7 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
 
         {/* ── Body ── */}
         <div
-          className="p-4 sm:p-5 md:p-6 space-y-5 flex-1 min-h-0 overflow-y-auto pro-scrollbar overscroll-y-contain"
+          className="p-4 sm:p-5 md:p-6 space-y-5 flex-1 min-h-0 overflow-y-auto overflow-x-hidden pro-scrollbar overscroll-y-contain"
           style={{ WebkitOverflowScrolling: 'touch', touchAction: 'pan-y' }}
         >
 
@@ -703,44 +731,44 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
               بياناتك المرسلة في الطلب (يمكنك مراجعتها وتعديل أي حقل)
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div className="bg-white dark:bg-slate-900 rounded-xl p-2.5 border border-slate-100 dark:border-slate-700">
+              <div className="min-w-0 bg-white dark:bg-slate-900 rounded-xl p-2.5 border border-slate-100 dark:border-slate-700">
                 <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1 block">الاسم الكامل</label>
                 <input
                   value={applicantName}
                   onChange={e => setApplicantName(e.target.value)}
                   placeholder="الاسم الكامل"
-                  className="w-full text-xs font-bold text-slate-800 dark:text-white bg-transparent outline-none"
+                  className="w-full min-w-0 text-xs font-bold text-slate-800 dark:text-white bg-transparent outline-none"
                 />
               </div>
-              <div className="bg-white dark:bg-slate-900 rounded-xl p-2.5 border border-slate-100 dark:border-slate-700">
+              <div className="min-w-0 bg-white dark:bg-slate-900 rounded-xl p-2.5 border border-slate-100 dark:border-slate-700">
                 <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1 block">رقم الهاتف</label>
                 <input
                   value={applicantPhone}
                   onChange={e => setApplicantPhone(e.target.value)}
                   placeholder="07xxxxxxxxx"
                   dir="ltr"
-                  className="w-full text-xs font-bold text-slate-800 dark:text-white bg-transparent outline-none text-right"
+                  className="w-full min-w-0 text-xs font-bold text-slate-800 dark:text-white bg-transparent outline-none text-right"
                 />
               </div>
-              <div className="bg-white dark:bg-slate-900 rounded-xl p-2.5 border border-slate-100 dark:border-slate-700">
+              <div className="min-w-0 bg-white dark:bg-slate-900 rounded-xl p-2.5 border border-slate-100 dark:border-slate-700">
                 <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1 block">المسمى الوظيفي</label>
                 <input
                   value={applicantTitle}
                   onChange={e => setApplicantTitle(e.target.value)}
                   placeholder="مثال: محاسب / مهندس برمجيات"
-                  className="w-full text-xs font-bold text-slate-800 dark:text-white bg-transparent outline-none"
+                  className="w-full min-w-0 text-xs font-bold text-slate-800 dark:text-white bg-transparent outline-none"
                 />
               </div>
-              <div className="bg-white dark:bg-slate-900 rounded-xl p-2.5 border border-slate-100 dark:border-slate-700">
+              <div className="min-w-0 bg-white dark:bg-slate-900 rounded-xl p-2.5 border border-slate-100 dark:border-slate-700">
                 <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1 block">الموقع / المحافظة</label>
                 <input
                   value={applicantLocation}
                   onChange={e => setApplicantLocation(e.target.value)}
                   placeholder="بغداد / أربيل..."
-                  className="w-full text-xs font-bold text-slate-800 dark:text-white bg-transparent outline-none"
+                  className="w-full min-w-0 text-xs font-bold text-slate-800 dark:text-white bg-transparent outline-none"
                 />
               </div>
-              <div className="bg-white dark:bg-slate-900 rounded-xl p-2.5 border border-slate-100 dark:border-slate-700">
+              <div className="min-w-0 bg-white dark:bg-slate-900 rounded-xl p-2.5 border border-slate-100 dark:border-slate-700">
                 <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1 block">البريد الإلكتروني</label>
                 <input
                   type="email"
@@ -748,16 +776,16 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
                   onChange={e => setApplicantEmail(e.target.value)}
                   placeholder="name@example.com"
                   dir="ltr"
-                  className="w-full text-xs font-bold text-slate-800 dark:text-white bg-transparent outline-none text-right"
+                  className="w-full min-w-0 text-xs font-bold text-slate-800 dark:text-white bg-transparent outline-none text-right"
                 />
               </div>
-              <div className="bg-white dark:bg-slate-900 rounded-xl p-2.5 border border-slate-100 dark:border-slate-700">
+              <div className="min-w-0 bg-white dark:bg-slate-900 rounded-xl p-2.5 border border-slate-100 dark:border-slate-700">
                 <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1 block">القطاع / الاختصاص</label>
                 <input
                   value={applicantIndustry}
                   onChange={e => setApplicantIndustry(e.target.value)}
                   placeholder="مثال: تقنية، هندسة، مبيعات..."
-                  className="w-full text-xs font-bold text-slate-800 dark:text-white bg-transparent outline-none"
+                  className="w-full min-w-0 text-xs font-bold text-slate-800 dark:text-white bg-transparent outline-none"
                 />
               </div>
             </div>
@@ -775,41 +803,48 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
             </div>
 
             {/* Editable Skills */}
-            <div className="bg-white dark:bg-slate-900 rounded-xl p-3 border border-slate-100 dark:border-slate-700 space-y-2">
-              <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">المهارات (يمكنك الإضافة أو الحذف)</p>
-              <div className="flex flex-wrap gap-1.5">
-                {applicantSkills.map((s: string, i: number) => (
-                  <span
-                    key={`${s}-${i}`}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 rounded-lg text-[10px] font-black border border-blue-100 dark:border-blue-800/40"
-                  >
-                    <span>{s}</span>
-                    <button
-                      type="button"
-                      onClick={() => removeSkill(i)}
-                      className="text-blue-400 hover:text-red-500 transition-colors cursor-pointer"
-                      title="إزالة المهارة"
-                    >
-                      <X size={11} />
-                    </button>
-                  </span>
-                ))}
+            <div className="bg-white dark:bg-slate-900 rounded-xl p-3 border border-slate-100 dark:border-slate-700 space-y-2.5 overflow-hidden">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">المهارات (يمكنك الإضافة أو الحذف)</p>
+                <span className="text-[9px] font-black text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/30 px-2 py-0.5 rounded-full shrink-0">
+                  {applicantSkills.length} مهارة
+                </span>
               </div>
-              <div className="flex gap-2 pt-1">
+              {applicantSkills.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {applicantSkills.map((s: string, i: number) => (
+                    <span
+                      key={`${s}-${i}`}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 rounded-lg text-[10px] font-black border border-blue-100 dark:border-blue-800/40"
+                    >
+                      <span>{s}</span>
+                      <button
+                        type="button"
+                        onClick={() => removeSkill(i)}
+                        className="text-blue-400 hover:text-red-500 transition-colors cursor-pointer shrink-0"
+                        title="إزالة المهارة"
+                      >
+                        <X size={11} />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+              <div className="flex items-center gap-2 pt-1 w-full">
                 <input
                   value={newSkillInput}
                   onChange={e => setNewSkillInput(e.target.value)}
                   onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addSkill(); } }}
                   placeholder="أضف مهارة جديدة..."
-                  className="flex-1 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-800 dark:text-white outline-none focus:border-blue-400"
+                  className="min-w-0 flex-1 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-slate-800 dark:text-white outline-none focus:border-blue-400"
                 />
                 <button
                   type="button"
                   onClick={addSkill}
-                  className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-[11px] font-black flex items-center gap-1 cursor-pointer active:scale-95 transition-all"
+                  className="shrink-0 whitespace-nowrap px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-[11px] font-black inline-flex items-center justify-center gap-1 cursor-pointer active:scale-95 transition-all shadow-xs"
                 >
                   <Plus size={13} />
-                  <span>إضافة</span>
+                  <span>إضافة مهارة</span>
                 </button>
               </div>
             </div>
@@ -818,7 +853,7 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
           {/* Extra fields */}
           <div className="space-y-4">
             <div className="flex items-center gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
-              <Sparkles size={14} className="text-amber-500" />
+              <Sparkles size={14} className="text-amber-500 shrink-0" />
               <p className="text-[10px] font-black text-slate-700 dark:text-slate-300 uppercase tracking-widest">رسالة التقديم، الخبرة، المؤهل والأعمال السابقة</p>
             </div>
 
@@ -837,7 +872,7 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
 
             {/* Experience + Education */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
+              <div className="min-w-0">
                 <label htmlFor="apply-experience" className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1.5 flex items-center gap-1">
                   <Clock size={10} /> سنوات الخبرة الكلية / خلاصة الخبرة
                 </label>
@@ -845,13 +880,13 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
                   id="apply-experience"
                   name="experience"
                   placeholder="مثال: 5 سنوات في الإدارة والمبيعات"
-                  className="w-full bg-slate-50 dark:bg-slate-800/80 text-slate-800 dark:text-white border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-3 text-xs font-bold focus:ring-4 focus:ring-blue-50 outline-none transition-all"
+                  className="w-full min-w-0 bg-slate-50 dark:bg-slate-800/80 text-slate-800 dark:text-white border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-3 text-xs font-bold focus:ring-4 focus:ring-blue-50 outline-none transition-all"
                   value={cvExperience}
                   onChange={e => setCvExperience(e.target.value)}
                   autoComplete="off"
                 />
               </div>
-              <div>
+              <div className="min-w-0">
                 <label htmlFor="apply-education" className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1.5 flex items-center gap-1">
                   <GraduationCap size={10} /> المؤهل العلمي
                 </label>
@@ -859,7 +894,7 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
                   id="apply-education"
                   name="education"
                   placeholder="مثال: بكالوريوس / ماجستير"
-                  className="w-full bg-slate-50 dark:bg-slate-800/80 text-slate-800 dark:text-white border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-3 text-xs font-bold focus:ring-4 focus:ring-blue-50 outline-none transition-all"
+                  className="w-full min-w-0 bg-slate-50 dark:bg-slate-800/80 text-slate-800 dark:text-white border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-3 text-xs font-bold focus:ring-4 focus:ring-blue-50 outline-none transition-all"
                   value={cvEducation}
                   onChange={e => setCvEducation(e.target.value)}
                   autoComplete="off"
@@ -869,48 +904,56 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
 
             {/* --- Previous Jobs Section --- */}
             <div className="space-y-4 pt-2">
-              <div className="flex items-center justify-between">
-                <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest flex items-center gap-1">
-                  <Briefcase size={10} /> خبرات العمل السابقة
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest flex items-center gap-1.5">
+                  <Briefcase size={11} />
+                  <span>خبرات العمل السابقة ({prevWorks.length})</span>
                 </label>
                 <button 
                   type="button"
                   onClick={addPrevWork}
-                  className="text-[10px] font-black text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/30 px-3 py-1.5 rounded-lg border border-blue-100 dark:border-blue-800/40 hover:bg-blue-100 transition-all cursor-pointer"
+                  className="shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 text-[11px] font-black text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/30 px-3.5 py-2 rounded-xl border border-blue-100 dark:border-blue-800/40 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-all cursor-pointer active:scale-95 shadow-xs"
                 >
-                  + إضافة عمل سابق
+                  <Plus size={13} />
+                  <span>إضافة خبرة / عمل سابق</span>
                 </button>
               </div>
 
               <div className="space-y-4">
                 {prevWorks.map((work, idx) => (
                   <motion.div 
-                    initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }}
-                    key={idx} className="bg-slate-50 dark:bg-slate-800/70 rounded-2xl p-4 border border-slate-200/80 dark:border-slate-700 space-y-3 relative"
+                    initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}
+                    key={idx} className="bg-slate-50 dark:bg-slate-800/70 rounded-2xl p-4 border border-slate-200/80 dark:border-slate-700 space-y-3 overflow-hidden"
                   >
-                    <button 
-                      type="button"
-                      onClick={() => removePrevWork(idx)}
-                      className="absolute top-2 left-2 p-1.5 text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-lg transition-all cursor-pointer"
-                    >
-                      <Trash2 size={14} />
-                    </button>
+                    <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200/70 dark:border-slate-700/70">
+                      <span className="text-[10px] font-black text-blue-600 dark:text-blue-400">
+                        الخبرة العملية #{idx + 1}
+                      </span>
+                      <button 
+                        type="button"
+                        onClick={() => removePrevWork(idx)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-[10px] font-black text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-lg transition-all cursor-pointer shrink-0"
+                      >
+                        <Trash2 size={13} />
+                        <span>حذف</span>
+                      </button>
+                    </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div className="space-y-1">
+                      <div className="min-w-0 space-y-1">
                         <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">الشركة</p>
                         <input 
                           value={work.company} onChange={e => updatePrevWork(idx, 'company', e.target.value)}
                           placeholder="اسم الشركة أو المؤسسة"
-                          className="w-full bg-white dark:bg-slate-900 text-slate-800 dark:text-white border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs font-bold outline-none focus:border-blue-400"
+                          className="w-full min-w-0 bg-white dark:bg-slate-900 text-slate-800 dark:text-white border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs font-bold outline-none focus:border-blue-400"
                         />
                       </div>
-                      <div className="space-y-1">
+                      <div className="min-w-0 space-y-1">
                         <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">المسمى الوظيفي</p>
                         <input 
                           value={work.role} onChange={e => updatePrevWork(idx, 'role', e.target.value)}
                           placeholder="مسمى الدور الوظيفي"
-                          className="w-full bg-white dark:bg-slate-900 text-slate-800 dark:text-white border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs font-bold outline-none focus:border-blue-400"
+                          className="w-full min-w-0 bg-white dark:bg-slate-900 text-slate-800 dark:text-white border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs font-bold outline-none focus:border-blue-400"
                         />
                       </div>
                     </div>
@@ -920,29 +963,29 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
                       <textarea 
                         value={work.tasks} onChange={e => updatePrevWork(idx, 'tasks', e.target.value)}
                         placeholder="أهم المهام والإنجازات..."
-                        className="w-full bg-white dark:bg-slate-900 text-slate-800 dark:text-white border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs font-medium outline-none focus:border-blue-400 min-h-[60px] resize-none"
+                        className="w-full min-w-0 bg-white dark:bg-slate-900 text-slate-800 dark:text-white border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs font-medium outline-none focus:border-blue-400 min-h-[60px] resize-none"
                       />
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div className="space-y-1">
+                      <div className="min-w-0 space-y-1">
                         <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">المهارات المستخدمة</p>
                         <input 
                           value={work.skills} onChange={e => updatePrevWork(idx, 'skills', e.target.value)}
                           placeholder="مثال: Excel، إدارة فرق..."
-                          className="w-full bg-white dark:bg-slate-900 text-slate-800 dark:text-white border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs font-bold outline-none focus:border-blue-400"
+                          className="w-full min-w-0 bg-white dark:bg-slate-900 text-slate-800 dark:text-white border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs font-bold outline-none focus:border-blue-400"
                         />
                       </div>
-                      <div className="space-y-1">
+                      <div className="min-w-0 space-y-1">
                         <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">المدة / الساعات والراتب</p>
-                        <div className="flex gap-2">
+                        <div className="flex items-center gap-2 w-full">
                            <input 
                              placeholder="المدة / الساعات" value={work.hours} onChange={e => updatePrevWork(idx, 'hours', e.target.value)}
-                             className="w-full bg-white dark:bg-slate-900 text-slate-800 dark:text-white border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-2 text-[10px] font-bold outline-none focus:border-blue-400"
+                             className="min-w-0 flex-1 bg-white dark:bg-slate-900 text-slate-800 dark:text-white border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-2 text-[10px] font-bold outline-none focus:border-blue-400"
                            />
                            <input 
                              placeholder="الراتب" value={work.salary} onChange={e => updatePrevWork(idx, 'salary', e.target.value)}
-                             className="w-full bg-white dark:bg-slate-900 text-slate-800 dark:text-white border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-2 text-[10px] font-bold outline-none focus:border-blue-400"
+                             className="min-w-0 flex-1 bg-white dark:bg-slate-900 text-slate-800 dark:text-white border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-2 text-[10px] font-bold outline-none focus:border-blue-400"
                            />
                         </div>
                       </div>

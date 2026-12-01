@@ -6,7 +6,7 @@ import {
   User, Briefcase, FileSpreadsheet, Calendar, MessageCircle, Mail,
   RotateCcw, Trash2, MapPin, Globe, Sparkles, DollarSign, MessageSquare,
   Loader2, Star, StickyNote, ArrowRight, ChevronUp, ChevronDown, Phone, Eye,
-  Edit2, X
+  Edit2, X, CheckSquare, Square, Filter
 } from 'lucide-react';
 import { supabase } from '../../../lib/supabase';
 import { AppUser } from '../../../types';
@@ -15,10 +15,14 @@ import { GlassCard, CloseButton } from '../../ui';
 import { useAppContext } from '../../../contexts/AppContext';
 import { openContactMenu, telUrl, whatsappUrl } from '../../../lib/utils/contact';
 import { openCv, downloadCv } from '../../../lib/utils/cv';
+import { Capacitor } from '@capacitor/core';
+import { Filesystem, Directory } from '@capacitor/filesystem';
+import { Share } from '@capacitor/share';
 import { EmployeeOnboardingModal } from '../erp/EmployeeOnboardingModal';
 import { GeneratedCVModal } from '../profile/GeneratedCVModal';
 import { isUserAdmin } from '../../../lib/utils/roleUtils';
 import { ApplyJobModal } from '../ApplyJobModal';
+import { decodeAppMetaFromCoverLetter } from '../../../lib/services/jobService';
 interface ApplicantData {
   name?: string;
   email?: string;
@@ -40,6 +44,7 @@ interface ApplicantData {
 
 interface JobApplication {
   id: string;
+  job_id?: string;
   status: 'pending' | 'approved' | 'rejected';
   created_at: string;
   applicant_id?: string;
@@ -49,11 +54,13 @@ interface JobApplication {
   cv_url?: string;
   jobTitle?: string;
   job?: {
+    id?: string;
     title: string;
     company?: string;
     employer_id?: string;
   };
   jobs?: {
+    id?: string;
     title: string;
     company?: string;
     employer_id?: string;
@@ -61,27 +68,58 @@ interface JobApplication {
   };
 }
 
+const isApprovedStatus = (st?: string) => {
+  const s = (st || '').toLowerCase().trim();
+  return s === 'approved' || s === 'accepted';
+};
+const isRejectedStatus = (st?: string) => {
+  const s = (st || '').toLowerCase().trim();
+  return s === 'rejected' || s === 'declined' || s === 'refused';
+};
+const isPendingStatus = (st?: string) => {
+  const s = (st || '').toLowerCase().trim();
+  return !s || s === 'pending' || s === 'under_review' || s === 'reviewing' || s === 'new';
+};
+
+const getAppJobKey = (app: JobApplication): string =>
+  String(app.job_id || app.jobs?.id || app.job?.id || app.jobTitle || app.jobs?.title || app.job?.title || 'unknown');
+
+const getAppJobTitle = (app: JobApplication): string =>
+  app.jobTitle || app.jobs?.title || app.job?.title || 'وظيفة غير محددة';
+
+const escapeExcelCell = (val: any): string =>
+  String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+
 // ─── Professional Excel Export (HTML based .xls) ─────────────────────────────
-function exportToExcel(apps: JobApplication[], label: string, addToast: (msg: string, type?: any) => void, allUsers: AppUser[]) {
+async function exportToExcel(apps: JobApplication[], label: string, addToast: (msg: string, type?: any) => void, allUsers: AppUser[]) {
   try {
+    if (!apps || apps.length === 0) {
+      addToast('لا توجد طلبات مطابقة للتصدير في هذا النطاق', 'error');
+      return;
+    }
+
     const ERP_HEADERS = [
-      '\u0627\u0644\u0631\u0642\u0645',
-      '\u0627\u0644\u0627\u0633\u0645\u0020\u0627\u0644\u0643\u0627\u0645\u0644',
-      '\u0627\u0644\u0628\u0631\u064a\u062f\u0020\u0627\u0644\u0625\u0644\u0643\u062a\u0631\u0648\u0646\u064a',
-      '\u0631\u0642\u0645\u0020\u0627\u0644\u0647\u0627\u062a\u0641',
-      '\u0627\u0644\u0645\u0648\u0642\u0639\u0020\u0627\u0644\u062c\u063a\u0631\u0627\u0641\u064a',
-      '\u0627\u0644\u0645\u0633\u0645\u0649\u0020\u0627\u0644\u062d\u0627\u0644\u064a',
-      '\u0627\u0644\u0634\u0631\u0643\u0629\u0020\u0627\u0644\u062d\u0627\u0644\u064a\u0629',
-      '\u0627\u0644\u0635\u0646\u0627\u0639\u0629',
-      '\u0633\u0646\u0648\u0627\u062a\u0020\u0627\u0644\u062e\u0628\u0631\u0629',
-      '\u0627\u0644\u062a\u0631\u0628\u064a\u0629\u0020\u0648\u0627\u0644\u062a\u0639\u0644\u064a\u0645',
-      '\u0627\u0644\u0645\u0647\u0627\u0631\u0627\u062a',
-      '\u0627\u0644\u0646\u0628\u0630\u0629\u0020\u0627\u0644\u0634\u062e\u0635\u064a\u0629',
-      '\u0633\u062c\u0644\u0020\u0627\u0644\u062e\u0628\u0631\u0627\u062a\u0020\u0627\u0644\u062a\u0641\u0635\u064a\u0644\u064a',
-      '\u0627\u0644\u0648\u0638\u064a\u0641\u0629\u0020\u0627\u0644\u0645\u062a\u0642\u062f\u0645\u0020\u0644\u0647\u0627',
-      '\u0631\u0627\u0628\u0637\u0020\u0627\u0644\u0633\u064a\u0631\u0629\u0020\u0627\u0644\u0630\u0627\u062a\u064a\u0629',
-      '\u0627\u0644\u062d\u0627\u0644\u0629',
-      '\u062a\u0627\u0631\u064a\u062e\u0020\u0627\u0644\u062a\u0642\u062f\u064a\u0645',
+      'الرقم',
+      'الاسم الكامل',
+      'البريد الإلكتروني',
+      'رقم الهاتف',
+      'الموقع الجغرافي',
+      'المسمى الحالي',
+      'الشركة الحالية',
+      'الصناعة',
+      'سنوات الخبرة',
+      'التربية والتعليم',
+      'المهارات',
+      'النبذة الشخصية',
+      'سجل الخبرات التفصيلي',
+      'الوظيفة المتقدم لها',
+      'رابط السيرة الذاتية',
+      'الحالة',
+      'تاريخ التقديم',
     ];
 
     let tableHtml = `
@@ -92,7 +130,6 @@ function exportToExcel(apps: JobApplication[], label: string, addToast: (msg: st
           table { border-collapse: collapse; width: 100%; direction: rtl; font-family: 'Segoe UI', Arial, sans-serif; }
           th { background-color: #1e3a8a; color: #ffffff; font-weight: bold; padding: 15px; border: 1px solid #e2e8f0; text-align: right; font-size: 14px; }
           td { padding: 12px; border: 1px solid #e2e8f0; text-align: right; vertical-align: top; font-size: 12px; color: #334155; }
-          .header-row { background-color: #f1f5f9; }
           .row-even { background-color: #f8fafc; }
           .status-approved { color: #16a34a; font-weight: bold; }
           .status-rejected { color: #dc2626; font-weight: bold; }
@@ -102,8 +139,8 @@ function exportToExcel(apps: JobApplication[], label: string, addToast: (msg: st
         </style>
       </head>
       <body>
-        <h2 style="color: #1e3a8a; font-family: sans-serif;">تقرير Elevate عراق الاحترافي لإدارة الكفاءات - ${label}</h2>
-        <p style="color: #64748b; font-size: 12px;">تاريخ الاستخراج: ${new Date().toLocaleString('ar-EG')}</p>
+        <h2 style="color: #1e3a8a; font-family: sans-serif;">تقرير ProLink لإدارة الكفاءات - ${escapeExcelCell(label)}</h2>
+        <p style="color: #64748b; font-size: 12px;">تاريخ الاستخراج: ${escapeExcelCell(new Date().toLocaleString('ar-EG'))} • العدد: ${apps.length}</p>
         <table border="1">
           <thead>
             <tr>${ERP_HEADERS.map(h => `<th>${h}</th>`).join('')}</tr>
@@ -112,62 +149,87 @@ function exportToExcel(apps: JobApplication[], label: string, addToast: (msg: st
     `;
 
     apps.forEach((app, idx) => {
-      // Find full profile from allUsers to ensure complete data
+      const decoded = decodeAppMetaFromCoverLetter(app.cover_letter);
       const fullProfile = allUsers.find(u => u.id === app.applicant_id);
-      const a = { ...(app.applicant_data || {}), ...(fullProfile || {}) };
+      const a: any = {
+        ...(fullProfile || {}),
+        ...(decoded.meta?.applicant_data || {}),
+        ...(app.applicant_data || {}),
+      };
 
       const skills = Array.isArray(a.skills) ? a.skills.join(' • ') : (a.skills || '');
-      const statusText = app.status === 'approved' ? 'مقبول' : app.status === 'rejected' ? 'مرفوض' : 'قيد المراجعة';
-      const statusClass = app.status === 'approved' ? 'status-approved' : app.status === 'rejected' ? 'status-rejected' : 'status-pending';
+      const statusText = isApprovedStatus(app.status) ? 'مقبول' : isRejectedStatus(app.status) ? 'مرفوض' : 'قيد المراجعة';
+      const statusClass = isApprovedStatus(app.status) ? 'status-approved' : isRejectedStatus(app.status) ? 'status-rejected' : 'status-pending';
       const rowClass = idx % 2 === 0 ? 'row-even' : '';
 
-      // Format career history (prevWorks)
+      const worksList = Array.isArray(a.prevWorks) && a.prevWorks.length > 0 ? a.prevWorks : a.workExperiences;
       let careerHistory = '-';
-      if (a.prevWorks && Array.isArray(a.prevWorks)) {
-        careerHistory = a.prevWorks.map((w: any) =>
-          `[${w.company || w.companyName}: ${w.role || w.title} | الراتب: ${w.salary || 'غير محدد'} | المهام: ${w.tasks || '-'}]`
+      if (worksList && Array.isArray(worksList) && worksList.length > 0) {
+        careerHistory = worksList.map((w: any) =>
+          `[${w.company || w.companyName || '-'}: ${w.role || w.title || '-'} | المدة: ${w.hours || w.duration || '-'} | الراتب: ${w.salary || 'غير محدد'} | المهام: ${w.tasks || '-'}]`
         ).join('\n');
       }
 
       const cvUrl = app.cv_url || a.cvUrl || a.cv_url || '-';
-      const jobTitle = app.jobTitle || app.jobs?.title || app.job?.title || 'وظيفة غير معروفة';
+      const jobTitle = getAppJobTitle(app);
+      const expText = a.experience || (app as any).experience || decoded.meta?.experience || '-';
+      const eduText = a.education || (app as any).education || decoded.meta?.education || '-';
 
       tableHtml += `
         <tr class="${rowClass}">
           <td>${idx + 1}</td>
-          <td><b>${a.name || '-'}</b></td>
-          <td>${a.email || '-'}</td>
-          <td>${a.phone || '-'}</td>
-          <td>${a.location || '-'}</td>
-          <td>${a.title || '-'}</td>
-          <td>${a.companyName || '-'}</td>
-          <td>${a.industry || '-'}</td>
-          <td>${a.experience || '-'}</td>
-          <td>${a.education || '-'}</td>
-          <td>${skills}</td>
-          <td>${a.bio || a.experience || '-'}</td>
-          <td style="white-space: pre-wrap;">${careerHistory}</td>
-          <td class="job-title">${jobTitle}</td>
-          <td>${cvUrl !== '-' ? `<a href="${cvUrl}" class="cv-link">فتح السيرة الذاتية</a>` : '-'}</td>
+          <td><b>${escapeExcelCell(a.name || (app as any).applicantName || '-')}</b></td>
+          <td>${escapeExcelCell(a.email || '-')}</td>
+          <td>${escapeExcelCell(a.phone || '-')}</td>
+          <td>${escapeExcelCell(a.location || '-')}</td>
+          <td>${escapeExcelCell(a.title || '-')}</td>
+          <td>${escapeExcelCell(a.companyName || '-')}</td>
+          <td>${escapeExcelCell(a.industry || '-')}</td>
+          <td>${escapeExcelCell(expText)}</td>
+          <td>${escapeExcelCell(eduText)}</td>
+          <td>${escapeExcelCell(skills || '-')}</td>
+          <td>${escapeExcelCell(a.bio || decoded.coverLetter || '-')}</td>
+          <td style="white-space: pre-wrap;">${escapeExcelCell(careerHistory)}</td>
+          <td class="job-title">${escapeExcelCell(jobTitle)}</td>
+          <td>${cvUrl !== '-' ? `<a href="${escapeExcelCell(cvUrl)}" class="cv-link">فتح السيرة الذاتية</a>` : '-'}</td>
           <td class="${statusClass}">${statusText}</td>
-          <td>${new Date(app.created_at).toLocaleDateString('ar-EG')}</td>
+          <td>${escapeExcelCell(new Date(app.created_at).toLocaleDateString('ar-EG'))}</td>
         </tr>
       `;
     });
 
     tableHtml += `</tbody></table></body></html>`;
 
-    const blob = new Blob([tableHtml], { type: 'application/vnd.ms-excel' });
+    const date = new Date().toISOString().split('T')[0];
+    const safeFileLabel = label.replace(/[^\w\u0600-\u06FF-]+/g, '_').replace(/^_+|_+$/g, '') || 'Report';
+    const fileName = `ProLink_Applicants_${safeFileLabel}_${date}.xls`;
+
+    if (Capacitor.isNativePlatform()) {
+      const bytes = new TextEncoder().encode('\uFEFF' + tableHtml);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      const base64 = btoa(bin);
+      await Filesystem.writeFile({ path: fileName, data: base64, directory: Directory.Cache });
+      const { uri } = await Filesystem.getUri({ path: fileName, directory: Directory.Cache });
+      await Share.share({
+        title: `تقرير المتقدمين (${label})`,
+        url: uri,
+        dialogTitle: 'حفظ أو مشاركة ملف الإكسل',
+      });
+      addToast(`✅ تم تجهيز ملف الإكسل (${apps.length} متقدم) للمشاركة أو الحفظ`);
+      return;
+    }
+
+    const blob = new Blob(['\uFEFF' + tableHtml], { type: 'application/vnd.ms-excel;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    const date = new Date().toISOString().split('T')[0];
     link.href = url;
-    link.download = `Elevate_Iraq_ERP_Report_${label}_${date}.xls`;
+    link.download = fileName;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
-    addToast(`✅ تم تصدير التقرير الشامل بنجاح`);
+    addToast(`✅ تم تصدير ${apps.length} متقدم (${label}) بنجاح`);
   } catch (e) {
     console.error('Export Error:', e);
     addToast('فشل التصدير', 'error');
@@ -183,7 +245,7 @@ interface ApplicationsListViewProps {
     status: 'approved' | 'rejected' | 'pending',
     extraMeta?: { applicantId?: string; companyName?: string; employerName?: string }
   ) => Promise<void>;
-  onDeleteApplication: (appId: string) => Promise<void>;
+  onDeleteApplication: (appIdOrIds: string | string[]) => Promise<void>;
   addToast: (msg: string, type?: any) => void;
   appUser: AppUser | null;
 }
@@ -268,6 +330,8 @@ function ApplicationsListViewContent({
   };
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
+  const [jobFilter, setJobFilter] = useState<string>('all');
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [selectedAppIndex, setSelectedAppIndex] = useState<number | null>(null);
   const [highlightedAppId, setHighlightedAppId] = useState<string | null>(null);
   const detailContainerRef = React.useRef<HTMLDivElement>(null);
@@ -283,7 +347,7 @@ function ApplicationsListViewContent({
   const [isSavingEdit, setIsSavingEdit] = useState(false);
   const [editedAppsMap, setEditedAppsMap] = useState<Record<string, any>>({});
   const [fetchedProfilesById, setFetchedProfilesById] = useState<Record<string, any>>({});
-  const [appToDeleteId, setAppToDeleteId] = useState<string | null>(null);
+  const [appsToDeleteIds, setAppsToDeleteIds] = useState<string[] | null>(null);
   const [deletedAppIds, setDeletedAppIds] = useState<Set<string>>(new Set());
 
   const rawApps = Array.isArray(incomingApplications) ? incomingApplications : [];
@@ -295,13 +359,27 @@ function ApplicationsListViewContent({
         .filter(a => a && !deletedAppIds.has(a.id))
         .map(a => {
           const edited = editedAppsMap[a.id];
-          if (!edited) return a;
+          const base = edited
+            ? {
+                ...a,
+                ...edited,
+                applicant_data: {
+                  ...(a.applicant_data || {}),
+                  ...(edited.applicant_data || {}),
+                },
+              }
+            : a;
+          const decoded = decodeAppMetaFromCoverLetter(base.cover_letter);
+          if (!decoded.meta) return base;
           return {
-            ...a,
-            ...edited,
+            ...base,
+            cover_letter: decoded.coverLetter,
+            experience: (base as any).experience ?? decoded.meta.experience,
+            education: (base as any).education ?? decoded.meta.education,
+            skills: (base as any).skills ?? decoded.meta.skills,
             applicant_data: {
-              ...(a.applicant_data || {}),
-              ...(edited.applicant_data || {}),
+              ...(decoded.meta.applicant_data || {}),
+              ...(base.applicant_data || {}),
             },
           };
         }),
@@ -328,19 +406,27 @@ function ApplicationsListViewContent({
           },
         }
       : app;
-    const data = resolved.applicant_data || {};
+    const decoded = decodeAppMetaFromCoverLetter(resolved.cover_letter ?? '');
+    const data = {
+      ...(decoded.meta?.applicant_data || {}),
+      ...(resolved.applicant_data || {}),
+    };
     const cvData = data.cv_data || data.atsCV || {};
-    setEditingApp(resolved);
-    setEditCoverLetter(resolved.cover_letter ?? '');
+    setEditingApp({
+      ...resolved,
+      cover_letter: decoded.coverLetter,
+      applicant_data: data,
+    });
+    setEditCoverLetter(decoded.coverLetter ?? '');
     setEditExperience(
       data.experience !== undefined
         ? data.experience
-        : (resolved.experience ?? cvData.experienceText ?? appUser?.experience ?? '')
+        : (resolved.experience ?? decoded.meta?.experience ?? cvData.experienceText ?? appUser?.experience ?? '')
     );
     setEditEducation(
       data.education !== undefined
         ? data.education
-        : (resolved.education ?? cvData.educationText ?? appUser?.education ?? '')
+        : (resolved.education ?? decoded.meta?.education ?? cvData.educationText ?? appUser?.education ?? '')
     );
     setEditPhone(data.phone !== undefined ? data.phone : (appUser?.phone ?? ''));
     setEditCvFileObj(null);
@@ -650,24 +736,43 @@ function ApplicationsListViewContent({
   const [interviewDate, setInterviewDate] = useState('');
   const [interviewTime, setInterviewTime] = useState('');
 
-  const isApproved = (st?: string) => {
-    const s = (st || '').toLowerCase().trim();
-    return s === 'approved' || s === 'accepted';
-  };
-  const isRejected = (st?: string) => {
-    const s = (st || '').toLowerCase().trim();
-    return s === 'rejected' || s === 'declined' || s === 'refused';
-  };
-  const isPending = (st?: string) => {
-    const s = (st || '').toLowerCase().trim();
-    return !s || s === 'pending' || s === 'under_review' || s === 'reviewing' || s === 'new';
-  };
+  const isApproved = isApprovedStatus;
+  const isRejected = isRejectedStatus;
+  const isPending = isPendingStatus;
 
-  const pendingCount = safeApps.filter(a => isPending(a.status)).length;
-  const approvedCount = safeApps.filter(a => isApproved(a.status)).length;
-  const rejectedCount = safeApps.filter(a => isRejected(a.status)).length;
+  const uniqueJobs = useMemo(() => {
+    const map = new Map<string, { key: string; title: string; count: number }>();
+    for (const app of safeApps) {
+      const key = getAppJobKey(app);
+      const title = getAppJobTitle(app);
+      const existing = map.get(key);
+      if (existing) existing.count += 1;
+      else map.set(key, { key, title, count: 1 });
+    }
+    return Array.from(map.values());
+  }, [safeApps]);
 
-  const filteredApps = safeApps.filter(app => {
+  const activeJobInfo = useMemo(
+    () => (jobFilter === 'all' ? null : uniqueJobs.find(j => j.key === jobFilter) || null),
+    [jobFilter, uniqueJobs]
+  );
+
+  useEffect(() => {
+    if (jobFilter !== 'all' && !uniqueJobs.some(j => j.key === jobFilter)) {
+      setJobFilter('all');
+    }
+  }, [jobFilter, uniqueJobs]);
+
+  const jobScopedApps = useMemo(
+    () => (jobFilter === 'all' ? safeApps : safeApps.filter(a => getAppJobKey(a) === jobFilter)),
+    [safeApps, jobFilter]
+  );
+
+  const pendingCount = jobScopedApps.filter(a => isPending(a.status)).length;
+  const approvedCount = jobScopedApps.filter(a => isApproved(a.status)).length;
+  const rejectedCount = jobScopedApps.filter(a => isRejected(a.status)).length;
+
+  const filteredApps = jobScopedApps.filter(app => {
     if (!app) return false;
     const name = (app.applicant_data?.name || (app as any).applicantName || '').toLowerCase();
     const company = ((app as any).company || (app.jobs as any)?.company || (app as any).job?.company || (app as any).employer_name || '').toLowerCase();
@@ -683,6 +788,49 @@ function ApplicationsListViewContent({
 
     return matchesSearch && matchesStatus;
   });
+
+  useEffect(() => {
+    const validIds = new Set(safeApps.map(a => a.id));
+    setSelectedIds(prev => {
+      let changed = false;
+      const next = new Set<string>();
+      prev.forEach(id => {
+        if (validIds.has(id)) next.add(id);
+        else changed = true;
+      });
+      return changed ? next : prev;
+    });
+  }, [safeApps]);
+
+  const toggleSelectOne = (appId: string) => {
+    setSelectedIds(prev => {
+      const next = new Set(prev);
+      if (next.has(appId)) next.delete(appId);
+      else next.add(appId);
+      return next;
+    });
+  };
+
+  const allFilteredSelected = filteredApps.length > 0 && filteredApps.every(a => selectedIds.has(a.id));
+
+  const toggleSelectAllFiltered = () => {
+    setSelectedIds(prev => {
+      const next = new Set(prev);
+      if (allFilteredSelected) {
+        filteredApps.forEach(a => next.delete(a.id));
+      } else {
+        filteredApps.forEach(a => next.add(a.id));
+      }
+      return next;
+    });
+  };
+
+  const selectedApps = useMemo(
+    () => safeApps.filter(a => selectedIds.has(a.id)),
+    [safeApps, selectedIds]
+  );
+
+  const exportScopePrefix = activeJobInfo ? `${activeJobInfo.title} - ` : '';
 
   // 🔍 جلب البروفايل الكامل للمتقدم عند عرض الطلبات الواردة لصاحب العمل لضمان عرض كافة الخبرات والأعمال واللغات
   useEffect(() => {
@@ -839,12 +987,38 @@ function ApplicationsListViewContent({
           </span>
         </div>
 
+        {/* ── JOB FILTER (Employer: select specific job or all jobs) ── */}
+        {!isSentView && uniqueJobs.length > 0 && (
+          <div className="space-y-1.5">
+            <p className="text-[9px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest flex items-center gap-1.5">
+              <Filter size={11} className="text-blue-500" />
+              <span>تصفية وسحب المتقدمين حسب الوظيفة:</span>
+            </p>
+            <select
+              value={jobFilter}
+              onChange={(e) => {
+                setJobFilter(e.target.value);
+                setSelectedAppIndex(null);
+                setSelectedIds(new Set());
+              }}
+              className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl px-4 py-3 text-xs font-black text-slate-800 dark:text-white outline-none focus:ring-4 focus:ring-blue-50/50 dark:focus:ring-blue-900/30 cursor-pointer"
+            >
+              <option value="all">كل الوظائف المنشورة ({safeApps.length} متقدم)</option>
+              {uniqueJobs.map(j => (
+                <option key={j.key} value={j.key}>
+                  {j.title} ({j.count} متقدم)
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
         {/* ── BAR 1 (Upper Horizontal Bar): Filter Tabs ── */}
         <div className="space-y-1.5">
           <p className="text-[9px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest">تصفية الحالات:</p>
           <div className="flex gap-2 items-center flex-wrap w-full overflow-x-auto pb-1">
             {[
-              { id: 'all', label: `الكل (${safeApps.length})` },
+              { id: 'all', label: `الكل (${jobScopedApps.length})` },
               { id: 'pending', label: isSentView ? `قيد الانتظار (${pendingCount})` : `قيد المراجعة (${pendingCount})` },
               { id: 'approved', label: isSentView ? `المقبولة (${approvedCount})` : `المقبولين (${approvedCount})` },
               { id: 'rejected', label: isSentView ? `المعتذر عنها (${rejectedCount})` : `المرفوضين (${rejectedCount})` }
@@ -866,33 +1040,102 @@ function ApplicationsListViewContent({
           </div>
         </div>
 
-        {/* ── BAR 2 (Lower Horizontal Bar): Excel Export Buttons ── */}
+        {/* ── BAR 2 (Lower Horizontal Bar): Excel Export Buttons (Job-Aware + Selected-Aware) ── */}
         {!isSentView && (
-          <div className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-slate-700/60">
-            <p className="text-[9px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest">تصدير وتقارير الإكسل:</p>
+          <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-700/60">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <p className="text-[9px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest flex items-center gap-1.5">
+                <FileSpreadsheet size={12} className="text-emerald-600" />
+                <span>تصدير وتقارير الإكسل:</span>
+              </p>
+              <span className="text-[10px] font-black px-2.5 py-0.5 rounded-full bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 border border-blue-100 dark:border-blue-800/40 truncate max-w-full">
+                {activeJobInfo ? `الوظيفة: ${activeJobInfo.title}` : 'نطاق التصدير: جميع الوظائف'}
+              </span>
+            </div>
             <div className="flex gap-2 items-center flex-wrap w-full">
+              {selectedApps.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => exportToExcel(selectedApps, `${exportScopePrefix}المحددين (${selectedApps.length})`, addToast, allUsers)}
+                  className="flex-1 min-w-[140px] flex items-center justify-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-2xl text-[11px] font-black transition-all shadow-md shadow-indigo-500/20 cursor-pointer active:scale-95"
+                >
+                  <Download size={14} /> المحددين فقط ({selectedApps.length})
+                </button>
+              )}
               <button
-                onClick={() => exportToExcel(incomingApplications, 'الكل', addToast, allUsers)}
-                disabled={incomingApplications.length === 0}
-                className="flex-1 min-w-[120px] flex items-center justify-center gap-2 px-4 py-2.5 bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 rounded-2xl text-[11px] font-black border border-blue-100 dark:border-blue-800/50 hover:bg-blue-100 transition-all disabled:opacity-50 shadow-sm"
+                type="button"
+                onClick={() => exportToExcel(jobScopedApps, `${exportScopePrefix}الكل`, addToast, allUsers)}
+                disabled={jobScopedApps.length === 0}
+                className="flex-1 min-w-[110px] flex items-center justify-center gap-2 px-4 py-2.5 bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 rounded-2xl text-[11px] font-black border border-blue-100 dark:border-blue-800/50 hover:bg-blue-100 transition-all disabled:opacity-50 shadow-sm cursor-pointer"
               >
-                <Download size={14} /> إكسل للكل
+                <Download size={14} /> الكل ({jobScopedApps.length})
               </button>
               <button
-                onClick={() => exportToExcel(incomingApplications.filter(a => a.status === 'approved'), 'المقبولين', addToast, allUsers)}
-                disabled={incomingApplications.filter(a => a.status === 'approved').length === 0}
-                className="flex-1 min-w-[120px] flex items-center justify-center gap-2 px-4 py-2.5 bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 rounded-2xl text-[11px] font-black border border-emerald-100 dark:border-emerald-800/50 hover:bg-emerald-100 transition-all disabled:opacity-50 shadow-sm"
+                type="button"
+                onClick={() => exportToExcel(jobScopedApps.filter(a => isApproved(a.status)), `${exportScopePrefix}المقبولين`, addToast, allUsers)}
+                disabled={approvedCount === 0}
+                className="flex-1 min-w-[110px] flex items-center justify-center gap-2 px-4 py-2.5 bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 rounded-2xl text-[11px] font-black border border-emerald-100 dark:border-emerald-800/50 hover:bg-emerald-100 transition-all disabled:opacity-50 shadow-sm cursor-pointer"
               >
-                <Download size={14} /> المقبولين
+                <Download size={14} /> المقبولين ({approvedCount})
               </button>
               <button
-                onClick={() => exportToExcel(incomingApplications.filter(a => a.status === 'rejected'), 'المرفوضين', addToast, allUsers)}
-                disabled={incomingApplications.filter(a => a.status === 'rejected').length === 0}
-                className="flex-1 min-w-[120px] flex items-center justify-center gap-2 px-4 py-2.5 bg-red-50 dark:bg-red-900/30 text-red-600 dark:text-red-400 rounded-2xl text-[11px] font-black border border-red-100 dark:border-red-800/50 hover:bg-red-100 transition-all disabled:opacity-50 shadow-sm"
+                type="button"
+                onClick={() => exportToExcel(jobScopedApps.filter(a => isPending(a.status)), `${exportScopePrefix}قيد المراجعة`, addToast, allUsers)}
+                disabled={pendingCount === 0}
+                className="flex-1 min-w-[110px] flex items-center justify-center gap-2 px-4 py-2.5 bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 rounded-2xl text-[11px] font-black border border-amber-100 dark:border-amber-800/50 hover:bg-amber-100 transition-all disabled:opacity-50 shadow-sm cursor-pointer"
               >
-                <Download size={14} /> المرفوضين
+                <Download size={14} /> قيد المراجعة ({pendingCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => exportToExcel(jobScopedApps.filter(a => isRejected(a.status)), `${exportScopePrefix}المرفوضين`, addToast, allUsers)}
+                disabled={rejectedCount === 0}
+                className="flex-1 min-w-[110px] flex items-center justify-center gap-2 px-4 py-2.5 bg-red-50 dark:bg-red-900/30 text-red-600 dark:text-red-400 rounded-2xl text-[11px] font-black border border-red-100 dark:border-red-800/50 hover:bg-red-100 transition-all disabled:opacity-50 shadow-sm cursor-pointer"
+              >
+                <Download size={14} /> المرفوضين ({rejectedCount})
               </button>
             </div>
+          </div>
+        )}
+
+        {/* ── BAR 3 (Selection & Bulk Delete Bar for Employer) ── */}
+        {!isSentView && filteredApps.length > 0 && (
+          <div className="flex items-center justify-between gap-2 flex-wrap pt-2 border-t border-slate-100 dark:border-slate-700/60">
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                onClick={toggleSelectAllFiltered}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-[11px] font-black border transition-all cursor-pointer active:scale-95 ${
+                  allFilteredSelected
+                    ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                    : 'bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                {allFilteredSelected ? <CheckSquare size={14} /> : <Square size={14} />}
+                <span>{allFilteredSelected ? `إلغاء تحديد الكل (${filteredApps.length})` : `تحديد الكل (${filteredApps.length})`}</span>
+              </button>
+
+              {selectedIds.size > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedIds(new Set())}
+                  className="px-3 py-2 rounded-xl text-[11px] font-black bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 transition-all cursor-pointer"
+                >
+                  إلغاء التحديد ({selectedIds.size})
+                </button>
+              )}
+            </div>
+
+            {selectedIds.size > 0 && (
+              <button
+                type="button"
+                onClick={() => setAppsToDeleteIds(Array.from(selectedIds))}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-[11px] font-black bg-red-600 hover:bg-red-700 text-white shadow-md shadow-red-500/20 transition-all cursor-pointer active:scale-95"
+              >
+                <Trash2 size={14} />
+                <span>حذف المحددين ({selectedIds.size})</span>
+              </button>
+            )}
           </div>
         )}
 
@@ -939,7 +1182,9 @@ function ApplicationsListViewContent({
                   }}
                   className={`rounded-[2.2rem] transition-all duration-300 group relative overflow-hidden cursor-pointer ${isHighlighted
                   ? 'ring-4 ring-blue-500/80 border-blue-500 shadow-2xl shadow-blue-500/30 scale-[1.01] bg-blue-50/70 dark:bg-blue-950/50'
-                  : 'border border-white dark:border-slate-700 shadow-sm hover:shadow-xl hover:translate-y-[-4px] bg-white/90 dark:bg-slate-800/90'
+                  : selectedIds.has(app.id) && !isSentView
+                    ? 'ring-2 ring-blue-600 border-blue-400 bg-blue-50/40 dark:bg-blue-950/30 shadow-md'
+                    : 'border border-white dark:border-slate-700 shadow-sm hover:shadow-xl hover:translate-y-[-4px] bg-white/90 dark:bg-slate-800/90'
                   } ${isSentView ? 'p-0' : 'p-4 sm:p-5'}`}>
                   {isHighlighted && (
                     <div className="absolute top-2 left-2 z-20 px-3 py-1 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-full text-[9px] font-black shadow-lg flex items-center gap-1.5 animate-bounce">
@@ -980,6 +1225,23 @@ function ApplicationsListViewContent({
                         )}
 
                         <div className={`flex items-start gap-3 sm:gap-4 ${isSentView ? 'p-4 sm:p-5 pt-0' : ''}`}>
+                          {!isSentView && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toggleSelectOne(app.id);
+                              }}
+                              className={`mt-2.5 w-6 h-6 rounded-lg flex items-center justify-center shrink-0 border transition-all cursor-pointer ${
+                                selectedIds.has(app.id)
+                                  ? 'bg-blue-600 border-blue-600 text-white shadow-sm'
+                                  : 'bg-slate-50 dark:bg-slate-900 border-slate-300 dark:border-slate-600 text-slate-400 hover:border-blue-400'
+                              }`}
+                              title={selectedIds.has(app.id) ? 'إلغاء تحديد المتقدم' : 'تحديد المتقدم للتصدير أو الحذف'}
+                            >
+                              {selectedIds.has(app.id) ? <CheckSquare size={14} /> : <Square size={14} />}
+                            </button>
+                          )}
                           <div
                             onClick={(e) => {
                               e.stopPropagation();
@@ -1209,7 +1471,7 @@ function ApplicationsListViewContent({
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  setAppToDeleteId(app.id);
+                                  setAppsToDeleteIds([app.id]);
                                 }}
                                 className="py-2.5 px-3 bg-red-50 text-red-600 dark:bg-red-900/20 dark:text-red-400 rounded-xl text-[10px] font-black hover:bg-red-100 transition-all flex items-center justify-center gap-1.5 active:scale-95 border border-red-200/50 dark:border-red-800/40 cursor-pointer"
                                 title="سحب الطلب نهائياً"
@@ -1306,6 +1568,20 @@ function ApplicationsListViewContent({
                                   title="رفض الطلب"
                                 >
                                   <XCircle size={16} />
+                                </motion.button>
+
+                                <motion.button
+                                  whileHover={{ scale: 1.1, y: -2 }}
+                                  whileTap={{ scale: 0.9 }}
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setAppsToDeleteIds([app.id]);
+                                  }}
+                                  className="w-9 h-9 flex items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-red-600 hover:text-white hover:border-red-600 transition-all cursor-pointer"
+                                  title="حذف الطلب"
+                                >
+                                  <Trash2 size={15} />
                                 </motion.button>
                               </div>
                             </div>
@@ -1987,7 +2263,7 @@ function ApplicationsListViewContent({
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  setAppToDeleteId(app.id);
+                                  setAppsToDeleteIds([app.id]);
                                 }}
                                 className="flex-1 py-3.5 bg-red-50 dark:bg-red-900/20 hover:bg-red-500 hover:text-white text-red-600 dark:text-red-400 border border-red-200 dark:border-red-800/40 rounded-2xl text-[11px] font-black transition-all flex items-center justify-center gap-1.5 shadow-sm active:scale-95 cursor-pointer"
                               >
@@ -2119,7 +2395,7 @@ function ApplicationsListViewContent({
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  setAppToDeleteId(app.id);
+                                  setAppsToDeleteIds([app.id]);
                                 }}
                                 className="py-3.5 px-4 bg-red-50 dark:bg-red-950/30 hover:bg-red-600 hover:text-white text-red-600 dark:text-red-400 border border-red-200 dark:border-red-800/40 rounded-2xl text-xs font-black transition-all flex items-center justify-center gap-1.5 active:scale-95 cursor-pointer"
                                 title="سحب الطلب نهائياً"
@@ -2200,16 +2476,16 @@ function ApplicationsListViewContent({
         )}
       </AnimatePresence>
 
-      {/* ── Custom Withdraw / Delete Application Confirmation Modal (مطابق تماماً لحذف الوظائف في الرئيسية) ── */}
+      {/* ── Custom Withdraw / Delete Application Confirmation Modal (Single & Bulk) ── */}
       {typeof document !== 'undefined' && createPortal(
         <AnimatePresence>
-          {appToDeleteId && (
+          {appsToDeleteIds && appsToDeleteIds.length > 0 && (
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               className="fixed inset-0 z-[500] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-6"
-              onClick={() => setAppToDeleteId(null)}
+              onClick={() => setAppsToDeleteIds(null)}
             >
               <motion.div
                 initial={{ scale: 0.9, opacity: 0 }}
@@ -2224,37 +2500,57 @@ function ApplicationsListViewContent({
 
                 <div>
                   <h3 className="font-black text-lg text-slate-900 dark:text-white">
-                    {isSentView ? 'تأكيد سحب الطلب' : 'تأكيد حذف الطلب'}
+                    {isSentView
+                      ? 'تأكيد سحب الطلب'
+                      : appsToDeleteIds.length > 1
+                        ? `تأكيد حذف ${appsToDeleteIds.length} طلبات`
+                        : 'تأكيد حذف الطلب'}
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5 leading-relaxed font-bold">
-                    {isSentView 
-                      ? 'هل أنت متأكد من رغبتك في سحب هذا الطلب؟ لا يمكن التراجع عن هذا الإجراء.' 
-                      : 'هل أنت متأكد من رغبتك في حذف هذا الطلب؟ لا يمكن التراجع عن هذا الإجراء.'}
+                    {isSentView
+                      ? 'هل أنت متأكد من رغبتك في سحب هذا الطلب؟ لا يمكن التراجع عن هذا الإجراء.'
+                      : appsToDeleteIds.length > 1
+                        ? `هل أنت متأكد من رغبتك في حذف الطلبات المحددة (${appsToDeleteIds.length}) نهائياً؟ لا يمكن التراجع عن هذا الإجراء.`
+                        : 'هل أنت متأكد من رغبتك في حذف هذا الطلب؟ لا يمكن التراجع عن هذا الإجراء.'}
                   </p>
                 </div>
 
                 <div className="flex gap-3 pt-2">
                   <button
                     type="button"
-                    onClick={() => setAppToDeleteId(null)}
-                    className="flex-1 py-3 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 font-black text-xs transition-all active:scale-95"
+                    onClick={() => setAppsToDeleteIds(null)}
+                    className="flex-1 py-3 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 font-black text-xs transition-all active:scale-95 cursor-pointer"
                   >
                     إلغاء
                   </button>
                   <button
                     type="button"
                     onClick={async () => {
-                      const id = appToDeleteId;
-                      setAppToDeleteId(null);
+                      const ids = [...appsToDeleteIds];
+                      setAppsToDeleteIds(null);
                       setSelectedAppIndex(null);
-                      // ⚡ حذف تفاؤلي فوري في الذاكرة بدون رفرش (0ms latency)
-                      setDeletedAppIds(prev => new Set(prev).add(id));
-                      await onDeleteApplication(id);
+                      setSelectedIds(prev => {
+                        const next = new Set(prev);
+                        ids.forEach(id => next.delete(id));
+                        return next;
+                      });
+                      setDeletedAppIds(prev => {
+                        const next = new Set(prev);
+                        ids.forEach(id => next.add(id));
+                        return next;
+                      });
+                      await onDeleteApplication(ids.length === 1 ? ids[0] : ids);
                     }}
                     className="flex-1 py-3 rounded-2xl bg-red-600 hover:bg-red-700 text-white font-black text-xs transition-all shadow-lg shadow-red-500/25 active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <Trash2 size={14} />
-                    <span>{isSentView ? 'سحب الطلب' : 'حذف الطلب'}</span>
+                    <span>
+                      {isSentView
+                        ? 'سحب الطلب'
+                        : appsToDeleteIds.length > 1
+                          ? `حذف (${appsToDeleteIds.length})`
+                          : 'حذف الطلب'}
+                    </span>
                   </button>
                 </div>
               </motion.div>

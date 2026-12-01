@@ -19,6 +19,93 @@ import { readStoredCvForUser } from '../utils/profileCvSync';
 const ALLOWED_JOB_TYPES = ['دوام كامل', 'دوام جزئي', 'عن بُعد', 'عقد مؤقت', 'عقد', 'تدريب', 'مؤقت', 'استشاري'];
 const ALLOWED_STATUSES = ['pending', 'active', 'closed'];
 
+const APP_META_REGEX = /\n*\[\[PROLINK_APP_META:([A-Za-z0-9+/=]+)\]\]\s*$/;
+
+function toBase64Utf8(str: string): string {
+  try {
+    const bytes = new TextEncoder().encode(str);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin);
+  } catch {
+    return btoa(unescape(encodeURIComponent(str)));
+  }
+}
+
+function fromBase64Utf8(b64: string): string {
+  try {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  } catch {
+    return decodeURIComponent(escape(atob(b64)));
+  }
+}
+
+function compactApplicantMeta(
+  experience: string,
+  education: string,
+  skills: string[],
+  applicantData: Record<string, any>
+): Record<string, any> {
+  const { cv_data: _dropCv, atsCV: _dropAts, ...restData } = applicantData || {};
+  return {
+    experience,
+    education,
+    skills,
+    applicant_data: {
+      ...restData,
+      experience,
+      education,
+      skills,
+    },
+  };
+}
+
+export function encodeAppMetaInCoverLetter(
+  coverLetter: string,
+  meta: {
+    experience: string;
+    education: string;
+    skills: string[];
+    applicantData: Record<string, any>;
+  }
+): string {
+  const cleanCover = decodeAppMetaFromCoverLetter(coverLetter).coverLetter;
+  const compact = compactApplicantMeta(
+    meta.experience,
+    meta.education,
+    meta.skills,
+    meta.applicantData
+  );
+  const encoded = toBase64Utf8(JSON.stringify(compact));
+  return cleanCover ? `${cleanCover}\n\n[[PROLINK_APP_META:${encoded}]]` : `[[PROLINK_APP_META:${encoded}]]`;
+}
+
+export function decodeAppMetaFromCoverLetter(raw?: string | null): {
+  coverLetter: string;
+  meta: {
+    experience?: string;
+    education?: string;
+    skills?: string[];
+    applicant_data?: Record<string, any>;
+  } | null;
+} {
+  const rawStr = typeof raw === 'string' ? raw : '';
+  const match = rawStr.match(APP_META_REGEX);
+  if (!match) {
+    return { coverLetter: rawStr, meta: null };
+  }
+  const cleanCover = rawStr.replace(APP_META_REGEX, '').trim();
+  try {
+    const parsed = JSON.parse(fromBase64Utf8(match[1]));
+    return { coverLetter: cleanCover, meta: parsed && typeof parsed === 'object' ? parsed : null };
+  } catch {
+    return { coverLetter: cleanCover, meta: null };
+  }
+}
+
 function normalizeJobType(raw?: string): string {
   if (!raw) return 'دوام كامل';
   if (raw === 'full-time') return 'دوام كامل';
@@ -373,12 +460,19 @@ export const jobService = {
           return { data: resUpdate.data, error: null, isUpdated: true };
         }
 
-        // Fallback update if extended columns are not present
+        // Fallback update if extended columns are not present — persist structured metadata inside cover_letter
+        const encodedCover = encodeAppMetaInCoverLetter(coverLetterText, {
+          experience: sanitizeInput(data.experience || '', 2000),
+          education: sanitizeInput(data.education || '', 2000),
+          skills: Array.isArray(data.skills) ? data.skills.slice(0, 50) : [],
+          applicantData: data.applicantData || {},
+        });
         const resMinUpdate: any = await withTimeout(
           (supabase.from('job_applications') as any)
             .update({
-              cover_letter: coverLetterText,
+              cover_letter: encodedCover,
               cv_url: cvUrlText,
+              applicant_name: data.applicantData?.name || undefined,
               status: 'pending',
             })
             .eq('id', existingApp.id)
@@ -399,6 +493,17 @@ export const jobService = {
           idempotencyKey,
           async () => {
             return withCollisionRetry(async (_attempt, freshId) => {
+              const expText = sanitizeInput(data.experience || '', 2000);
+              const eduText = sanitizeInput(data.education || '', 2000);
+              const skillsArr = Array.isArray(data.skills) ? data.skills.slice(0, 50) : [];
+              const appDataObj = data.applicantData || {};
+              const encodedCover = encodeAppMetaInCoverLetter(coverLetterText, {
+                experience: expText,
+                education: eduText,
+                skills: skillsArr,
+                applicantData: appDataObj,
+              });
+
               // 1. Try full insert (all fields including extended metadata)
               const fullPayload = {
                 id: freshId,
@@ -407,10 +512,12 @@ export const jobService = {
                 job_id: data.jobId,
                 cover_letter: coverLetterText,
                 cv_url: cvUrlText,
-                experience: sanitizeInput(data.experience || '', 2000),
-                education: sanitizeInput(data.education || '', 2000),
-                skills: Array.isArray(data.skills) ? data.skills.slice(0, 50) : [],
-                applicant_data: data.applicantData || {},
+                applicant_name: appDataObj.name || undefined,
+                applicant_avatar: appDataObj.avatar || undefined,
+                experience: expText,
+                education: eduText,
+                skills: skillsArr,
+                applicant_data: appDataObj,
                 status: 'pending'
               };
 
@@ -435,7 +542,7 @@ export const jobService = {
                     .select();
                   if (resUp.error) {
                     resUp = await (supabase.from('job_applications') as any)
-                      .update({ cover_letter: coverLetterText, cv_url: cvUrlText, applicant_data: fullPayload.applicant_data, status: 'pending' })
+                      .update({ cover_letter: encodedCover, cv_url: cvUrlText, applicant_name: appDataObj.name || undefined, status: 'pending' })
                       .eq('applicant_id', applicantId)
                       .eq('job_id', data.jobId)
                       .select();
@@ -459,14 +566,16 @@ export const jobService = {
                 const res1a: any = await withTimeout((supabase.from('job_applications') as any).insert([coreWithDataPayload]).select(), 10000, 'apply.insert1a');
                 if (!res1a.error) return { data: res1a.data, error: null };
 
-                // 2b. Fallback level 1b: Standard columns without extended schema
+                // 2b. Fallback level 1b: Standard columns with encoded metadata inside cover_letter
                 const standardPayload = {
                   id: freshId,
                   applicant_id: applicantId,
                   employer_id: employerId,
                   job_id: data.jobId,
-                  cover_letter: coverLetterText,
+                  cover_letter: encodedCover,
                   cv_url: cvUrlText,
+                  applicant_name: appDataObj.name || undefined,
+                  applicant_avatar: appDataObj.avatar || undefined,
                   status: 'pending'
                 };
 
@@ -475,12 +584,12 @@ export const jobService = {
 
                 console.warn("⚠️ [applyToJob] Standard payload insert returned error, attempting minimal fallback:", res2.error);
 
-                // 3. Fallback level 2: Minimal essential columns
+                // 3. Fallback level 2: Minimal essential columns (still carries encoded metadata inside cover_letter)
                 const minPayload = {
                   id: freshId,
                   applicant_id: applicantId,
                   job_id: data.jobId,
-                  cover_letter: coverLetterText,
+                  cover_letter: encodedCover,
                   status: 'pending'
                 };
 
@@ -547,13 +656,19 @@ export const jobService = {
         // Non-fatal; RLS enforces auth.uid() = applicant_id on the server
       }
 
-      const coverLetterText = sanitizeInput(data.coverLetter || '', 3000);
+      const coverLetterText = decodeAppMetaFromCoverLetter(sanitizeInput(data.coverLetter || '', 3000)).coverLetter;
       const experienceText = sanitizeInput(data.experience || '', 3000);
       const educationText = sanitizeInput(data.education || '', 2000);
       const skillsList = Array.isArray(data.skills) ? data.skills.slice(0, 50) : [];
       const cvUrlText = data.cvUrl || '';
       const applicantData = data.applicantData || {};
       const nowIso = new Date().toISOString();
+      const encodedCover = encodeAppMetaInCoverLetter(coverLetterText, {
+        experience: experienceText,
+        education: educationText,
+        skills: skillsList,
+        applicantData,
+      });
 
       // 1. Update job_applications strictly scoped to the owner (applicant_id) with schema-resilient column stripping
       const fullPayload: Record<string, any> = {
@@ -565,6 +680,8 @@ export const jobService = {
         applicant_data: applicantData,
         updated_at: nowIso,
       };
+      if (applicantData.name) fullPayload.applicant_name = String(applicantData.name).trim();
+      if (applicantData.avatar) fullPayload.applicant_avatar = applicantData.avatar;
 
       let res: any = await schemaResilientRestMutation({
         table: 'job_applications',
@@ -581,9 +698,9 @@ export const jobService = {
           res = await withTimeout(
             (supabase.from('job_applications') as any)
               .update({
-                cover_letter: coverLetterText,
+                cover_letter: encodedCover,
                 cv_url: cvUrlText,
-                applicant_data: applicantData,
+                ...(applicantData.name ? { applicant_name: String(applicantData.name).trim() } : {}),
               })
               .eq('id', applicationId)
               .eq('applicant_id', applicantId)
@@ -598,6 +715,47 @@ export const jobService = {
 
       if (res?.error || !res?.data || (Array.isArray(res.data) && res.data.length === 0)) {
         return res;
+      }
+
+      // If `applicant_data` column is not yet migrated in DB, persist full edited metadata inside `cover_letter`
+      const firstRow = Array.isArray(res.data) ? res.data[0] : res.data;
+      const hasNativeAppDataCol = firstRow && Object.prototype.hasOwnProperty.call(firstRow, 'applicant_data');
+      if (!hasNativeAppDataCol) {
+        const metaPatch: Record<string, any> = {
+          cover_letter: encodedCover,
+          cv_url: cvUrlText,
+          updated_at: nowIso,
+        };
+        if (applicantData.name) metaPatch.applicant_name = String(applicantData.name).trim();
+        const metaRes = await schemaResilientRestMutation({
+          table: 'job_applications',
+          method: 'PATCH',
+          query: `id=eq.${encodeURIComponent(applicationId)}&applicant_id=eq.${encodeURIComponent(applicantId)}`,
+          payload: metaPatch,
+          prefer: 'return=representation',
+          timeoutMs: 10_000,
+        });
+        if (!metaRes?.error && metaRes?.data && metaRes.data.length > 0) {
+          res = metaRes;
+        }
+      }
+
+      // Normalize returned row so UI always sees clean cover_letter + full applicant_data
+      if (Array.isArray(res.data) && res.data.length > 0) {
+        res = {
+          ...res,
+          data: res.data.map((row: any) => ({
+            ...row,
+            cover_letter: coverLetterText,
+            experience: experienceText,
+            education: educationText,
+            skills: skillsList,
+            applicant_data: {
+              ...(row?.applicant_data || {}),
+              ...applicantData,
+            },
+          })),
+        };
       }
 
       // 2. Sequentially sync all matching personal & CV fields to the applicant's profile
