@@ -821,8 +821,13 @@ export const NotificationPanel: React.FC<NotificationPanelProps> = ({
       setActiveTab('messages'); 
       handleClosePanel(); 
     } else if (n.type === 'job_application' || n.type === 'application_approved' || n.type === 'application_rejected' || n.type === 'application_updated' || n.type === 'application_pending') { 
+      const appId = (n as any).targetId || (n as any).target_id || (n as any).data?.application_id;
+      const isIncoming = n.type === 'job_application' || n.type === 'application_updated';
       setActiveTab('jobs'); 
-      window.dispatchEvent(new CustomEvent('openJobsTab', { detail: 'requests' }));
+      setTimeout(() => {
+        window.dispatchEvent(new CustomEvent('openJobsTab', { detail: 'requests' }));
+        window.dispatchEvent(new CustomEvent(isIncoming ? 'prolink_open_incoming_applications' : 'prolink_open_sent_applications', { detail: { appId } }));
+      }, 120);
       handleClosePanel(); 
     } else if (n.type === 'like' || n.type === 'comment') {
       setActiveTab('home');

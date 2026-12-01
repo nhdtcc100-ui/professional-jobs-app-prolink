@@ -407,9 +407,10 @@ export const DetailFeedPage: React.FC<DetailFeedPageProps> = ({
                                     openContactMenu({ phone: pubUser?.phone, name: pubUser?.name || currentItem.company, website: (pubUser as any)?.website, cvUrl: (pubUser as any)?.cv_url });
                                   }}
                                   className="mr-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/90 hover:bg-emerald-500 text-white text-[10px] font-black border border-emerald-300/30 shadow-md active:scale-95 transition-all"
-                                  title="تواصل مع صاحب الوظيفة: واتساب / اتصال / روابطه"
+                                  title="تواصل"
                                 >
-                                  <Phone size={12} /> تواصل معه
+                                  <Phone size={13} />
+                                  <span>تواصل</span>
                                 </button>
                               )}
                             </div>
@@ -468,9 +469,10 @@ export const DetailFeedPage: React.FC<DetailFeedPageProps> = ({
                               openContactMenu({ phone: pubUser?.phone, name: pubUser?.name || currentItem.company, website: (pubUser as any)?.website, cvUrl: (pubUser as any)?.cv_url });
                             }}
                             className="mr-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-[10px] font-black border border-emerald-300/30 shadow-md active:scale-95 transition-all cursor-pointer"
-                            title="تواصل مع صاحب الوظيفة"
+                            title="تواصل"
                           >
-                            <Phone size={12} /> تواصل معه
+                            <Phone size={13} />
+                            <span>تواصل</span>
                           </button>
                         )}
                       </div>

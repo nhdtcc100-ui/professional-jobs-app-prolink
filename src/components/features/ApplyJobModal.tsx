@@ -6,7 +6,7 @@ import {
   CheckCircle2, Send, Loader2, ArrowRight, GraduationCap, Clock, Globe, Plus, X
 } from 'lucide-react';
 import { Job, AppUser } from '../../types';
-import { jobService, decodeAppMetaFromCoverLetter } from '../../lib/services/jobService';
+import { jobService, decodeAppMetaFromCoverLetter, insertNotificationSafe } from '../../lib/services/jobService';
 import { supabase } from '../../lib/supabase';
 import { isJobActive } from '../../lib/utils/jobCategoryUtils';
 
@@ -392,33 +392,31 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
         const serverRow = Array.isArray(updatedRows) ? updatedRows[0] : updatedRows;
 
         // 🔔 Send immediate notification to employer that applicant updated their application
-        const employerId = resolvedEmployerId;
-        if (employerId) {
+        let employerId = resolvedEmployerId;
+        if (!employerId && applyingJob?.id) {
+          try {
+            const { data: jobRow } = await (supabase.from('jobs') as any)
+              .select('employer_id')
+              .eq('id', applyingJob.id)
+              .maybeSingle();
+            if (jobRow?.employer_id) employerId = jobRow.employer_id;
+          } catch (_) {}
+        }
+        if (employerId && employerId !== appUser.id) {
           try {
             const seekerName = finalName || 'متقدم للوظيفة';
             const jobTitle = applyingJob.title || 'الوظيفة';
-            await (supabase.from('notifications') as any).insert([{
+            await insertNotificationSafe({
               user_id: employerId,
-              to_id: employerId,
               from_id: appUser.id,
               from_name: seekerName,
               from_avatar: appUser.avatar || null,
               type: 'application_updated',
+              target_id: editingApplication.id,
               title: `تحديث في طلب تقديم من ${seekerName} 📝`,
               message: `قام المتقدم ${seekerName} بتحديث بيانات طلبه لوظيفة "${jobTitle}".`,
-              data: {
-                application_id: editingApplication.id,
-                job_id: applyingJob.id,
-                job_title: jobTitle,
-                company: applyingJob.company || '',
-                applicant_name: seekerName,
-                applicant_id: appUser.id,
-                target_tab: 'jobs',
-                sub_tab: 'requests'
-              },
-              read: false,
-              created_at: nowIso
-            }]);
+              created_at: nowIso,
+            });
           } catch (notifErr) {
             console.warn('Employer notification warning:', notifErr);
           }
@@ -508,28 +506,17 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
         try {
           const seekerName = finalName || 'متقدم للوظيفة';
           const jobTitle = applyingJob.title || 'الوظيفة';
-          await (supabase.from('notifications') as any).insert([{
+          await insertNotificationSafe({
             user_id: applyingJob.employer_id,
-            to_id: applyingJob.employer_id,
             from_id: appUser.id,
             from_name: seekerName,
             from_avatar: appUser.avatar || null,
             type: 'job_application',
+            target_id: newAppId,
             title: `طلب توظيف جديد من ${seekerName} 💼`,
             message: `قدّم ${seekerName} على وظيفة "${jobTitle}". اضغط لمراجعة بياناته وسيرته الذاتية.`,
-            data: {
-              application_id: newAppId,
-              job_id: applyingJob.id,
-              job_title: jobTitle,
-              company: applyingJob.company || '',
-              applicant_name: seekerName,
-              applicant_id: appUser.id,
-              target_tab: 'jobs',
-              sub_tab: 'requests'
-            },
-            read: false,
-            created_at: new Date().toISOString()
-          }]);
+            created_at: new Date().toISOString(),
+          });
         } catch (notifErr) {
           console.warn('Employer new-application notification warning:', notifErr);
         }
@@ -612,7 +599,7 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
       className="fixed inset-0 h-[100dvh] max-h-[100dvh] z-[400] bg-white dark:bg-slate-900 flex flex-col overflow-hidden"
       dir="rtl"
     >
-      <div className="flex flex-col w-full flex-1 min-h-0 max-w-2xl mx-auto relative overflow-hidden">
+      <div className="flex flex-col w-full flex-1 min-h-0 max-w-2xl mx-auto relative overflow-hidden min-w-0 max-w-full box-border">
         {/* ── Success overlay ── */}
         <AnimatePresence>
           {applySuccess && (
@@ -709,14 +696,14 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
 
           {/* ATS CV Linked Notice */}
           {atsCV && (
-            <div className="p-3.5 rounded-2xl bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-blue-950/40 dark:to-indigo-950/40 border border-blue-200 dark:border-blue-800/40 flex items-center justify-between gap-3 shadow-xs">
-              <div className="flex items-center gap-2.5 min-w-0">
+            <div className="p-3.5 rounded-2xl bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-blue-950/40 dark:to-indigo-950/40 border border-blue-200 dark:border-blue-800/40 flex flex-wrap items-center justify-between gap-2.5 shadow-xs w-full max-w-full min-w-0 overflow-hidden box-border">
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
                 <div className="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs">
                   <Sparkles size={16} />
                 </div>
-                <div className="min-w-0">
-                  <h5 className="text-xs font-black text-blue-900 dark:text-blue-200 truncate">سيرتك الذاتية المعتمدة (ATS) مرتبطة بالطلب</h5>
-                  <p className="text-[10px] text-blue-600 dark:text-blue-300 font-bold">تم تضمين خبراتك ومهاراتك ولغاتك الموثقة تلقائياً مع هذا الطلب 🛡️</p>
+                <div className="min-w-0 flex-1">
+                  <h5 className="text-xs font-black text-blue-900 dark:text-blue-200 break-words">سيرتك الذاتية المعتمدة (ATS) مرتبطة بالطلب</h5>
+                  <p className="text-[10px] text-blue-600 dark:text-blue-300 font-bold break-words">تم تضمين خبراتك ومهاراتك ولغاتك الموثقة تلقائياً مع هذا الطلب 🛡️</p>
                 </div>
               </div>
               <span className="text-[10px] font-black px-2.5 py-1 rounded-full bg-blue-600 text-white shrink-0">
@@ -726,7 +713,7 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
           )}
 
           {/* Auto-filled & FULLY editable applicant summary */}
-          <div className="bg-blue-50/50 dark:bg-slate-800/50 rounded-2xl p-4 space-y-3 border border-blue-100/60 dark:border-slate-700/60">
+          <div className="bg-blue-50/50 dark:bg-slate-800/50 rounded-2xl p-3.5 sm:p-4 space-y-3 border border-blue-100/60 dark:border-slate-700/60 w-full max-w-full min-w-0 overflow-hidden box-border">
             <p className="text-[10px] font-black text-blue-600 dark:text-blue-400 uppercase tracking-widest">
               بياناتك المرسلة في الطلب (يمكنك مراجعتها وتعديل أي حقل)
             </p>
@@ -803,21 +790,21 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
             </div>
 
             {/* Editable Skills */}
-            <div className="bg-white dark:bg-slate-900 rounded-xl p-3 border border-slate-100 dark:border-slate-700 space-y-2.5 overflow-hidden">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">المهارات (يمكنك الإضافة أو الحذف)</p>
+            <div className="bg-white dark:bg-slate-900 rounded-xl p-3 border border-slate-100 dark:border-slate-700 space-y-2.5 overflow-hidden w-full max-w-full min-w-0 box-border">
+              <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+                <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest min-w-0">المهارات (يمكنك الإضافة أو الحذف)</p>
                 <span className="text-[9px] font-black text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/30 px-2 py-0.5 rounded-full shrink-0">
                   {applicantSkills.length} مهارة
                 </span>
               </div>
               {applicantSkills.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
+                <div className="flex flex-wrap gap-1.5 w-full min-w-0">
                   {applicantSkills.map((s: string, i: number) => (
                     <span
                       key={`${s}-${i}`}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 rounded-lg text-[10px] font-black border border-blue-100 dark:border-blue-800/40"
+                      className="inline-flex items-center gap-1 max-w-full min-w-0 px-2.5 py-1 bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 rounded-lg text-[10px] font-black border border-blue-100 dark:border-blue-800/40"
                     >
-                      <span>{s}</span>
+                      <span className="break-words [overflow-wrap:anywhere] min-w-0">{s}</span>
                       <button
                         type="button"
                         onClick={() => removeSkill(i)}
@@ -830,18 +817,18 @@ export const ApplyJobModal: React.FC<ApplyJobModalProps> = ({
                   ))}
                 </div>
               )}
-              <div className="flex items-center gap-2 pt-1 w-full">
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1 w-full min-w-0">
                 <input
                   value={newSkillInput}
                   onChange={e => setNewSkillInput(e.target.value)}
                   onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addSkill(); } }}
                   placeholder="أضف مهارة جديدة..."
-                  className="min-w-0 flex-1 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-slate-800 dark:text-white outline-none focus:border-blue-400"
+                  className="w-full min-w-0 flex-1 box-border bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2.5 text-xs font-bold text-slate-800 dark:text-white outline-none focus:border-blue-400"
                 />
                 <button
                   type="button"
                   onClick={addSkill}
-                  className="shrink-0 whitespace-nowrap px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-[11px] font-black inline-flex items-center justify-center gap-1 cursor-pointer active:scale-95 transition-all shadow-xs"
+                  className="w-full sm:w-auto shrink-0 whitespace-nowrap px-3.5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-[11px] font-black inline-flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-all shadow-xs"
                 >
                   <Plus size={13} />
                   <span>إضافة مهارة</span>

@@ -1177,10 +1177,10 @@ export function ModernProfileView({
                 cvUrl: cvUrl || returnToServiceUser.cvUrl,
               })}
               className="flex items-center gap-1.5 px-3.5 py-2 bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl text-xs font-black shadow-md transition-all active:scale-95 shrink-0 cursor-pointer"
-              title="تواصل: واتساب / اتصال"
+              title="تواصل"
             >
               <Phone size={14} />
-              <span>تواصل معه</span>
+              <span>تواصل</span>
             </button>
             <button
               type="button"
@@ -1213,10 +1213,11 @@ export function ModernProfileView({
               website: (profile as any)?.website,
               cvUrl: (profile as any)?.cv_url || profile?.cvUrl,
             })}
+            title="تواصل"
             className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black shadow-md shadow-emerald-500/20 transition-all active:scale-95 cursor-pointer"
           >
             <Phone size={14} />
-            <span>تواصل: واتساب / اتصال</span>
+            <span>تواصل</span>
           </button>
         </div>
       )}
@@ -1657,7 +1658,7 @@ export function ModernProfileView({
                 onClick={() => openContactMenu({ phone, name: profile?.name, website: (profile as any)?.website, cvUrl: (profile as any)?.cv_url || profile?.cvUrl })}
                 className="w-full text-base sm:text-lg font-bold text-slate-800 dark:text-white text-right cursor-pointer hover:text-[#0a66c2] transition-colors"
                 dir="ltr"
-                title="اضغط لخيارات التواصل: واتساب / اتصال"
+                title="تواصل"
               >
                 {phone || '—'}
               </button>
@@ -1676,8 +1677,9 @@ export function ModernProfileView({
           </button>
         ) : (
           <button type="button" onClick={() => openContactMenu({ phone, name: profile?.name, website: (profile as any)?.website, cvUrl: (profile as any)?.cv_url || profile?.cvUrl })}
+            title="تواصل"
             className="w-full py-4.5 sm:py-5 rounded-2xl sm:rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-black text-base sm:text-lg transition-all shadow-xl shadow-emerald-500/25 active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer">
-            <Phone size={20} /><span>تواصل: واتساب / اتصال</span>
+            <Phone size={19} /><span>تواصل</span>
           </button>
         )}
       </motion.div>

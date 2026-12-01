@@ -20,6 +20,7 @@ const ALLOWED_JOB_TYPES = ['دوام كامل', 'دوام جزئي', 'عن بُ�
 const ALLOWED_STATUSES = ['pending', 'active', 'closed'];
 
 const APP_META_REGEX = /\n*\[\[PROLINK_APP_META:([A-Za-z0-9+/=]+)\]\]\s*$/;
+const APP_META_PARTIAL_REGEX = /\n*\[\[PROLINK_APP_META:[\s\S]*$/i;
 
 function toBase64Utf8(str: string): string {
   try {
@@ -94,15 +95,82 @@ export function decodeAppMetaFromCoverLetter(raw?: string | null): {
 } {
   const rawStr = typeof raw === 'string' ? raw : '';
   const match = rawStr.match(APP_META_REGEX);
+  const cleanCover = rawStr.replace(APP_META_REGEX, '').replace(APP_META_PARTIAL_REGEX, '').trim();
   if (!match) {
-    return { coverLetter: rawStr, meta: null };
+    return { coverLetter: cleanCover, meta: null };
   }
-  const cleanCover = rawStr.replace(APP_META_REGEX, '').trim();
   try {
     const parsed = JSON.parse(fromBase64Utf8(match[1]));
     return { coverLetter: cleanCover, meta: parsed && typeof parsed === 'object' ? parsed : null };
   } catch {
     return { coverLetter: cleanCover, meta: null };
+  }
+}
+
+export function normalizeApplicationRow<T extends Record<string, any>>(row: T): T {
+  if (!row || typeof row !== 'object') return row;
+  const decoded = decodeAppMetaFromCoverLetter((row as any).cover_letter ?? (row as any).coverLetter);
+  const meta = decoded.meta || {};
+  const existingAppData =
+    (row as any).applicant_data && typeof (row as any).applicant_data === 'object'
+      ? (row as any).applicant_data
+      : {};
+  const mergedAppData = meta.applicant_data
+    ? { ...meta.applicant_data, ...existingAppData }
+    : existingAppData;
+  return {
+    ...row,
+    cover_letter: decoded.coverLetter,
+    experience: (row as any).experience || meta.experience || mergedAppData.experience || '',
+    education: (row as any).education || meta.education || mergedAppData.education || '',
+    skills:
+      Array.isArray((row as any).skills) && (row as any).skills.length > 0
+        ? (row as any).skills
+        : meta.skills || mergedAppData.skills || [],
+    applicant_data: Object.keys(mergedAppData).length > 0 ? mergedAppData : (row as any).applicant_data,
+  };
+}
+
+export async function insertNotificationSafe(payload: Record<string, any>): Promise<boolean> {
+  if (!payload || !payload.user_id) return false;
+  try {
+    const cleanPayload: Record<string, any> = {
+      user_id: payload.user_id,
+      from_id: payload.from_id ?? null,
+      from_name: payload.from_name ?? null,
+      from_avatar: payload.from_avatar ?? null,
+      type: payload.type || 'notification',
+      title: payload.title || '',
+      message: payload.message || '',
+      target_id: payload.target_id ?? null,
+      read: false,
+      created_at: payload.created_at || new Date().toISOString(),
+    };
+    const res = await schemaResilientRestMutation({
+      table: 'notifications',
+      method: 'POST',
+      prefer: 'return=minimal',
+      payload: cleanPayload,
+      timeoutMs: 8_000,
+    });
+    if (!res.error) return true;
+    logger.warn('[insertNotificationSafe] REST fallback returned error:', res.status, res.error?.message);
+    // Secondary fallback via Supabase client with minimal schema columns
+    const minimalFallback = {
+      user_id: cleanPayload.user_id,
+      from_id: cleanPayload.from_id,
+      type: cleanPayload.type,
+      target_id: cleanPayload.target_id,
+      title: cleanPayload.title,
+      message: cleanPayload.message,
+      read: false,
+      created_at: cleanPayload.created_at,
+    };
+    const { error } = await (supabase.from('notifications') as any).insert([minimalFallback]);
+    return !error;
+  } catch (err) {
+    logger.warn('[insertNotificationSafe] failed:', err);
+    return false;
   }
 }
 
@@ -195,18 +263,18 @@ export const jobService = {
                 let insertRes: any;
                 try {
                   insertRes = await withTimeout((supabase.from('jobs') as any).insert([{
-                    id:            data.id || freshId,
+                    id: data.id || freshId,
                     title,
                     company,
-                    description:   finalDescription,
-                    location:      location || 'عن بُعد',
+                    description: finalDescription,
+                    location: location || 'عن بُعد',
                     salary,
-                    requirements:  requirements || null,
-                    job_type:      jobType,
+                    requirements: requirements || null,
+                    job_type: jobType,
                     working_hours: workingHours || null,
-                    image_url:     (data.imageUrl || '').trim() || null,
-                    employer_id:   data.employer_id,
-                    is_active:     data.is_active !== undefined ? Boolean(data.is_active) : true,
+                    image_url: (data.imageUrl || '').trim() || null,
+                    employer_id: data.employer_id,
+                    is_active: data.is_active !== undefined ? Boolean(data.is_active) : true,
                   }]).select(), 15000, 'postJob.insert');
                 } catch (e: any) {
                   return { data: null, error: { message: 'انتهت مهلة الاتصال أثناء نشر الوظيفة. تحقق من الإنترنت وأعد المحاولة.' } };
@@ -272,14 +340,14 @@ export const jobService = {
       const primaryPayload: any = {
         title,
         company,
-        description:   finalDescription,
+        description: finalDescription,
         location,
         salary,
         requirements,
-        job_type:      jobType,
+        job_type: jobType,
         working_hours: workingHours,
-        image_url:     imageUrl,
-        is_active:     isActive,
+        image_url: imageUrl,
+        is_active: isActive,
       };
 
       let mainResult = await applyOwnershipFilter(
@@ -389,235 +457,247 @@ export const jobService = {
 
   async applyToJob(applicantId: string, employerId: string, data: any) {
     return withSessionRecovery(async () => {
-    console.log("💎 [SERVICE_STEP_4] Starting applyToJob...", { applicantId, employerId, jobId: data.jobId });
-    
-    if (!employerId || employerId === 'null' || employerId === 'undefined') {
-      console.error("❌ [SERVICE_ERROR] Employer ID is invalid:", employerId);
-      return { data: null, error: { message: "بيانات صاحب العمل مفقودة.", details: "Employer ID is invalid." } };
-    }
+      console.log("💎 [SERVICE_STEP_4] Starting applyToJob...", { applicantId, employerId, jobId: data.jobId });
 
-    // 🔒 Check live job availability before accepting new or re-submitted applications
-    try {
-      const { data: jobStatusRow } = (await withTimeout(
-        (supabase.from('jobs') as any)
-          .select('id, is_active')
-          .eq('id', data.jobId)
-          .maybeSingle(),
-        5000,
-        'apply.checkJobActive'
-      )) as any;
-
-      if (jobStatusRow && jobStatusRow.is_active === false) {
-        return {
-          data: null,
-          error: { message: 'عذراً، تم إغلاق التقديم على هذه الوظيفة من قِبل صاحب العمل حالياً 🔒' }
-        };
+      if (!employerId || employerId === 'null' || employerId === 'undefined') {
+        console.error("❌ [SERVICE_ERROR] Employer ID is invalid:", employerId);
+        return { data: null, error: { message: "بيانات صاحب العمل مفقودة.", details: "Employer ID is invalid." } };
       }
-    } catch (jobCheckErr) {
-      // Non-fatal on network hiccup; rely on UI state
-      console.warn('⚠️ [applyToJob] Non-fatal job availability check warning:', jobCheckErr);
-    }
 
-    const mutexKey = `job_app_${applicantId}_${data.jobId}`;
-    const idempotencyKey = idempotencyEngine.generateKey('job_apps', applicantId, { jobId: data.jobId });
-    const coverLetterText = sanitizeInput(data.coverLetter || data.notes || '', 3000);
-    const cvUrlText = data.cvUrl || '';
+      // 🔒 Check live job availability before accepting new or re-submitted applications
+      try {
+        const { data: jobStatusRow } = (await withTimeout(
+          (supabase.from('jobs') as any)
+            .select('id, is_active')
+            .eq('id', data.jobId)
+            .maybeSingle(),
+          5000,
+          'apply.checkJobActive'
+        )) as any;
 
-    // ── 1. Fast Check & Upsert: If application already exists, update it cleanly ──
-    try {
-      const { data: existingApp } = (await withTimeout(
-        (supabase.from('job_applications') as any)
-          .select('id, status')
-          .eq('applicant_id', applicantId)
-          .eq('job_id', data.jobId)
-          .maybeSingle(),
-        6000,
-        'apply.checkExisting'
-      )) as any;
-
-      if (existingApp?.id) {
-        console.log("ℹ️ [applyToJob] Application already exists, updating existing record:", existingApp.id);
-        const updatePayload: any = {
-          cover_letter: coverLetterText,
-          cv_url: cvUrlText,
-          experience: sanitizeInput(data.experience || '', 2000),
-          education: sanitizeInput(data.education || '', 2000),
-          skills: Array.isArray(data.skills) ? data.skills.slice(0, 50) : [],
-          applicant_data: data.applicantData || {},
-          status: 'pending',
-        };
-
-        const resUpdate: any = await withTimeout(
-          (supabase.from('job_applications') as any)
-            .update(updatePayload)
-            .eq('id', existingApp.id)
-            .select(),
-          8000,
-          'apply.updateExisting'
-        );
-
-        if (!resUpdate.error) {
-          return { data: resUpdate.data, error: null, isUpdated: true };
+        if (jobStatusRow && jobStatusRow.is_active === false) {
+          return {
+            data: null,
+            error: { message: 'عذراً، تم إغلاق التقديم على هذه الوظيفة من قِبل صاحب العمل حالياً 🔒' }
+          };
         }
-
-        // Fallback update if extended columns are not present — persist structured metadata inside cover_letter
-        const encodedCover = encodeAppMetaInCoverLetter(coverLetterText, {
-          experience: sanitizeInput(data.experience || '', 2000),
-          education: sanitizeInput(data.education || '', 2000),
-          skills: Array.isArray(data.skills) ? data.skills.slice(0, 50) : [],
-          applicantData: data.applicantData || {},
-        });
-        const resMinUpdate: any = await withTimeout(
-          (supabase.from('job_applications') as any)
-            .update({
-              cover_letter: encodedCover,
-              cv_url: cvUrlText,
-              applicant_name: data.applicantData?.name || undefined,
-              status: 'pending',
-            })
-            .eq('id', existingApp.id)
-            .select(),
-          8000,
-          'apply.updateExistingFallback'
-        );
-
-        return { data: resMinUpdate.data, error: resMinUpdate.error, isUpdated: true };
+      } catch (jobCheckErr) {
+        // Non-fatal on network hiccup; rely on UI state
+        console.warn('⚠️ [applyToJob] Non-fatal job availability check warning:', jobCheckErr);
       }
-    } catch (checkErr) {
-      console.warn("⚠️ [applyToJob] Non-fatal check error, proceeding to insert:", checkErr);
-    }
 
-    try {
-      const result: any = await withMutex(mutexKey, () =>
-        withIdempotency(
-          idempotencyKey,
-          async () => {
-            return withCollisionRetry(async (_attempt, freshId) => {
-              const expText = sanitizeInput(data.experience || '', 2000);
-              const eduText = sanitizeInput(data.education || '', 2000);
-              const skillsArr = Array.isArray(data.skills) ? data.skills.slice(0, 50) : [];
-              const appDataObj = data.applicantData || {};
-              const encodedCover = encodeAppMetaInCoverLetter(coverLetterText, {
-                experience: expText,
-                education: eduText,
-                skills: skillsArr,
-                applicantData: appDataObj,
-              });
+      const mutexKey = `job_app_${applicantId}_${data.jobId}`;
+      const idempotencyKey = idempotencyEngine.generateKey('job_apps', applicantId, { jobId: data.jobId });
+      const coverLetterText = sanitizeInput(data.coverLetter || data.notes || '', 3000);
+      const cvUrlText = data.cvUrl || '';
 
-              // 1. Try full insert (all fields including extended metadata)
-              const fullPayload = {
-                id: freshId,
-                applicant_id: applicantId,
-                employer_id: employerId,
-                job_id: data.jobId,
-                cover_letter: coverLetterText,
+      // ── 1. Fast Check & Upsert: If application already exists, update it cleanly ──
+      try {
+        const { data: existingApp } = (await withTimeout(
+          (supabase.from('job_applications') as any)
+            .select('id, status')
+            .eq('applicant_id', applicantId)
+            .eq('job_id', data.jobId)
+            .maybeSingle(),
+          6000,
+          'apply.checkExisting'
+        )) as any;
+
+        if (existingApp?.id) {
+          console.log("ℹ️ [applyToJob] Application already exists, updating existing record:", existingApp.id);
+          const updatePayload: any = {
+            cover_letter: coverLetterText,
+            cv_url: cvUrlText,
+            experience: sanitizeInput(data.experience || '', 2000),
+            education: sanitizeInput(data.education || '', 2000),
+            skills: Array.isArray(data.skills) ? data.skills.slice(0, 50) : [],
+            applicant_data: data.applicantData || {},
+            status: 'pending',
+          };
+
+          const resUpdate: any = await withTimeout(
+            (supabase.from('job_applications') as any)
+              .update(updatePayload)
+              .eq('id', existingApp.id)
+              .select(),
+            8000,
+            'apply.updateExisting'
+          );
+
+          if (!resUpdate.error) {
+            return { data: resUpdate.data, error: null, isUpdated: true };
+          }
+
+          // Fallback update if extended columns are not present — persist structured metadata inside cover_letter
+          const encodedCover = encodeAppMetaInCoverLetter(coverLetterText, {
+            experience: sanitizeInput(data.experience || '', 2000),
+            education: sanitizeInput(data.education || '', 2000),
+            skills: Array.isArray(data.skills) ? data.skills.slice(0, 50) : [],
+            applicantData: data.applicantData || {},
+          });
+          const resMinUpdate: any = await withTimeout(
+            (supabase.from('job_applications') as any)
+              .update({
+                cover_letter: encodedCover,
                 cv_url: cvUrlText,
-                applicant_name: appDataObj.name || undefined,
-                applicant_avatar: appDataObj.avatar || undefined,
-                experience: expText,
-                education: eduText,
-                skills: skillsArr,
-                applicant_data: appDataObj,
-                status: 'pending'
-              };
+                applicant_name: data.applicantData?.name || undefined,
+                status: 'pending',
+              })
+              .eq('id', existingApp.id)
+              .select(),
+            8000,
+            'apply.updateExistingFallback'
+          );
 
-              try {
-                const res: any = await withTimeout((supabase.from('job_applications') as any).insert([fullPayload]).select(), 10000, 'apply.insert1');
-                if (!res.error) return { data: res.data, error: null };
+          return { data: resMinUpdate.data, error: resMinUpdate.error, isUpdated: true };
+        }
+      } catch (checkErr) {
+        console.warn("⚠️ [applyToJob] Non-fatal check error, proceeding to insert:", checkErr);
+      }
 
-                // If error is duplicate application, try update immediately (preserving applicant_data)
-                if (res.error?.code === '23505') {
-                  let resUp: any = await (supabase.from('job_applications') as any)
-                    .update({
-                      cover_letter: coverLetterText,
-                      cv_url: cvUrlText,
-                      experience: fullPayload.experience,
-                      education: fullPayload.education,
-                      skills: fullPayload.skills,
-                      applicant_data: fullPayload.applicant_data,
-                      status: 'pending'
-                    })
-                    .eq('applicant_id', applicantId)
-                    .eq('job_id', data.jobId)
-                    .select();
-                  if (resUp.error) {
-                    resUp = await (supabase.from('job_applications') as any)
-                      .update({ cover_letter: encodedCover, cv_url: cvUrlText, applicant_name: appDataObj.name || undefined, status: 'pending' })
-                      .eq('applicant_id', applicantId)
-                      .eq('job_id', data.jobId)
-                      .select();
-                  }
-                  if (!resUp.error) return { data: resUp.data, error: null, isUpdated: true };
-                }
+      try {
+        const result: any = await withMutex(mutexKey, () =>
+          withIdempotency(
+            idempotencyKey,
+            async () => {
+              return withCollisionRetry(async (_attempt, freshId) => {
+                const expText = sanitizeInput(data.experience || '', 2000);
+                const eduText = sanitizeInput(data.education || '', 2000);
+                const skillsArr = Array.isArray(data.skills) ? data.skills.slice(0, 50) : [];
+                const appDataObj = data.applicantData || {};
+                const encodedCover = encodeAppMetaInCoverLetter(coverLetterText, {
+                  experience: expText,
+                  education: eduText,
+                  skills: skillsArr,
+                  applicantData: appDataObj,
+                });
 
-                console.warn("⚠️ [applyToJob] Full payload insert returned error, attempting core+applicant_data fallback:", res.error);
-                
-                // 2a. Fallback level 1a: Core columns + applicant_data
-                const coreWithDataPayload = {
+                // 1. Try full insert (all fields including extended metadata)
+                const fullPayload = {
                   id: freshId,
                   applicant_id: applicantId,
                   employer_id: employerId,
                   job_id: data.jobId,
                   cover_letter: coverLetterText,
                   cv_url: cvUrlText,
-                  applicant_data: fullPayload.applicant_data,
-                  status: 'pending'
-                };
-                const res1a: any = await withTimeout((supabase.from('job_applications') as any).insert([coreWithDataPayload]).select(), 10000, 'apply.insert1a');
-                if (!res1a.error) return { data: res1a.data, error: null };
-
-                // 2b. Fallback level 1b: Standard columns with encoded metadata inside cover_letter
-                const standardPayload = {
-                  id: freshId,
-                  applicant_id: applicantId,
-                  employer_id: employerId,
-                  job_id: data.jobId,
-                  cover_letter: encodedCover,
-                  cv_url: cvUrlText,
                   applicant_name: appDataObj.name || undefined,
                   applicant_avatar: appDataObj.avatar || undefined,
+                  experience: expText,
+                  education: eduText,
+                  skills: skillsArr,
+                  applicant_data: appDataObj,
                   status: 'pending'
                 };
 
-                const res2: any = await withTimeout((supabase.from('job_applications') as any).insert([standardPayload]).select(), 10000, 'apply.insert2');
-                if (!res2.error) return { data: res2.data, error: null };
+                try {
+                  const res: any = await withTimeout((supabase.from('job_applications') as any).insert([fullPayload]).select(), 10000, 'apply.insert1');
+                  if (!res.error) return { data: res.data, error: null };
 
-                console.warn("⚠️ [applyToJob] Standard payload insert returned error, attempting minimal fallback:", res2.error);
+                  // If error is duplicate application, try update immediately (preserving applicant_data)
+                  if (res.error?.code === '23505') {
+                    let resUp: any = await (supabase.from('job_applications') as any)
+                      .update({
+                        cover_letter: coverLetterText,
+                        cv_url: cvUrlText,
+                        experience: fullPayload.experience,
+                        education: fullPayload.education,
+                        skills: fullPayload.skills,
+                        applicant_data: fullPayload.applicant_data,
+                        status: 'pending'
+                      })
+                      .eq('applicant_id', applicantId)
+                      .eq('job_id', data.jobId)
+                      .select();
+                    if (resUp.error) {
+                      resUp = await (supabase.from('job_applications') as any)
+                        .update({ cover_letter: encodedCover, cv_url: cvUrlText, applicant_name: appDataObj.name || undefined, status: 'pending' })
+                        .eq('applicant_id', applicantId)
+                        .eq('job_id', data.jobId)
+                        .select();
+                    }
+                    if (!resUp.error) return { data: resUp.data, error: null, isUpdated: true };
+                  }
 
-                // 3. Fallback level 2: Minimal essential columns (still carries encoded metadata inside cover_letter)
-                const minPayload = {
-                  id: freshId,
-                  applicant_id: applicantId,
-                  job_id: data.jobId,
-                  cover_letter: encodedCover,
-                  status: 'pending'
-                };
+                  console.warn("⚠️ [applyToJob] Full payload insert returned error, attempting core+applicant_data fallback:", res.error);
 
-                const res3: any = await withTimeout((supabase.from('job_applications') as any).insert([minPayload]).select(), 10000, 'apply.insert3');
-                return { data: res3.data, error: res3.error };
+                  // 2a. Fallback level 1a: Core columns + applicant_data
+                  const coreWithDataPayload = {
+                    id: freshId,
+                    applicant_id: applicantId,
+                    employer_id: employerId,
+                    job_id: data.jobId,
+                    cover_letter: coverLetterText,
+                    cv_url: cvUrlText,
+                    applicant_data: fullPayload.applicant_data,
+                    status: 'pending'
+                  };
+                  const res1a: any = await withTimeout((supabase.from('job_applications') as any).insert([coreWithDataPayload]).select(), 10000, 'apply.insert1a');
+                  if (!res1a.error) return { data: res1a.data, error: null };
 
-              } catch (err: any) {
-                console.error("❌ [applyToJob] exception:", err);
-                return { data: null, error: err };
-              }
-            }, { scope: 'applyToJob' });
-          },
-          { ttlMs: 5000, scope: 'job_applications' }
-        )
-      );
+                  // 2b. Fallback level 1b: Standard columns with encoded metadata inside cover_letter
+                  const standardPayload = {
+                    id: freshId,
+                    applicant_id: applicantId,
+                    employer_id: employerId,
+                    job_id: data.jobId,
+                    cover_letter: encodedCover,
+                    cv_url: cvUrlText,
+                    applicant_name: appDataObj.name || undefined,
+                    applicant_avatar: appDataObj.avatar || undefined,
+                    status: 'pending'
+                  };
 
-      // 🔁 الحماية من التكرار يتولاها فحص الطلب الموجود + قيد UNIQUE في القاعدة،
-      // لذا نُبطِل الكاش فوراً بعد الاكتمال (نجاحاً أو فشلاً) كي يُعاد الإرسال بدون رفرش.
-      idempotencyEngine.invalidate(idempotencyKey);
-      concurrencyMutex.clearKey(mutexKey);
-      return result;
-    } catch (e: any) {
-      // Invalidate lock and idempotency on failure so user can retry immediately without refreshing
-      idempotencyEngine.invalidate(idempotencyKey);
-      concurrencyMutex.clearKey(mutexKey);
-      console.error("❌ [applyToJob] Outer catch error:", e);
-      return { data: null, error: e };
-    }
+                  const res2: any = await withTimeout((supabase.from('job_applications') as any).insert([standardPayload]).select(), 10000, 'apply.insert2');
+                  if (!res2.error) return { data: res2.data, error: null };
+
+                  console.warn("⚠️ [applyToJob] Standard payload insert returned error, attempting minimal fallback:", res2.error);
+
+                  // 3. Fallback level 2: Minimal essential columns (still carries encoded metadata inside cover_letter)
+                  const minPayload = {
+                    id: freshId,
+                    applicant_id: applicantId,
+                    job_id: data.jobId,
+                    cover_letter: encodedCover,
+                    status: 'pending'
+                  };
+
+                  const res3: any = await withTimeout((supabase.from('job_applications') as any).insert([minPayload]).select(), 10000, 'apply.insert3');
+                  return { data: res3.data, error: res3.error };
+
+                } catch (err: any) {
+                  console.error("❌ [applyToJob] exception:", err);
+                  return { data: null, error: err };
+                }
+              }, { scope: 'applyToJob' });
+            },
+            { ttlMs: 5000, scope: 'job_applications' }
+          )
+        );
+
+        // 🔁 الحماية من التكرار يتولاها فحص الطلب الموجود + قيد UNIQUE في القاعدة،
+        // لذا نُبطِل الكاش فوراً بعد الاكتمال (نجاحاً أو فشلاً) كي يُعاد الإرسال بدون رفرش.
+        idempotencyEngine.invalidate(idempotencyKey);
+        concurrencyMutex.clearKey(mutexKey);
+        if (result && Array.isArray((result as any).data)) {
+          return {
+            ...result,
+            data: (result as any).data.map((row: any) => normalizeApplicationRow(row)),
+          };
+        }
+        if (result && (result as any).data && typeof (result as any).data === 'object') {
+          return {
+            ...result,
+            data: normalizeApplicationRow((result as any).data),
+          };
+        }
+        return result;
+      } catch (e: any) {
+        // Invalidate lock and idempotency on failure so user can retry immediately without refreshing
+        idempotencyEngine.invalidate(idempotencyKey);
+        concurrencyMutex.clearKey(mutexKey);
+        console.error("❌ [applyToJob] Outer catch error:", e);
+        return { data: null, error: e };
+      }
     });
   },
 
@@ -789,7 +869,7 @@ export const jobService = {
           if (typeof window !== 'undefined' && window.localStorage) {
             window.localStorage.setItem(`prolink_ats_cv_${applicantId}`, JSON.stringify(syncedCvData));
           }
-        } catch {}
+        } catch { }
 
         const profileUpdate: Record<string, any> = {
           cv_data: syncedCvData,
@@ -805,11 +885,11 @@ export const jobService = {
           profileUpdate.displayTitle = applicantData.title;
         }
         if (applicantData.location !== undefined) profileUpdate.location = applicantData.location;
-        if (applicantData.bio !== undefined)      profileUpdate.bio      = applicantData.bio;
+        if (applicantData.bio !== undefined) profileUpdate.bio = applicantData.bio;
         if (applicantData.industry !== undefined) profileUpdate.industry = applicantData.industry;
-        if (data.experience !== undefined)        profileUpdate.experience = experienceText;
-        if (data.education !== undefined)         profileUpdate.education  = educationText;
-        if (data.skills !== undefined)            profileUpdate.skills     = skillsList;
+        if (data.experience !== undefined) profileUpdate.experience = experienceText;
+        if (data.education !== undefined) profileUpdate.education = educationText;
+        if (data.skills !== undefined) profileUpdate.skills = skillsList;
         if (applicantData.languages !== undefined) profileUpdate.languages = applicantData.languages;
         if (applicantData.prevWorks !== undefined) profileUpdate.prev_works = applicantData.prevWorks;
         if (applicantData.workExperiences !== undefined) profileUpdate.work_experiences = applicantData.workExperiences;
@@ -860,7 +940,7 @@ export const jobService = {
       return { data: null, error: err };
     }
   },
-  
+
   async uploadCV(userId: string, file: File) {
     return cvService.uploadCV(userId, file);
   },
@@ -869,9 +949,9 @@ export const jobService = {
   async sendSystemMessage(senderId: string, receiverId: string, content: string) {
     // ✅ Sanitize content before sending system messages
     const cleanContent = sanitizeInput(content, 2000);
-    return (supabase.from('messages') as any).insert([{ 
-      sender_id: senderId, 
-      receiver_id: receiverId, 
+    return (supabase.from('messages') as any).insert([{
+      sender_id: senderId,
+      receiver_id: receiverId,
       content: cleanContent
     }]);
   }

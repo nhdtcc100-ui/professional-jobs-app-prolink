@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Plus, Search, Briefcase, BookOpen, Sparkles, RefreshCw, MapPin } from 'lucide-react';
-import { jobService, decodeAppMetaFromCoverLetter } from '../../lib/services/jobService';
+import { jobService, decodeAppMetaFromCoverLetter, insertNotificationSafe } from '../../lib/services/jobService';
 import { courseService } from '../../lib/services/courseService';
 import { filterAndRankJobs } from '../../lib/services/matchingService';
 import { supabase } from '../../lib/supabase';
@@ -812,28 +812,17 @@ export function MissionsView({
               ? `اعتذر ${userAccountName}${companyName ? ` من شركة ${companyName}` : ''} عن قبول طلب تقديمك لوظيفة "${jobTitle}". نتمنى لك التوفيق في الفرص القادمة ℹ️`
               : `قام ${userAccountName}${companyName ? ` من شركة ${companyName}` : ''} بإعادة طلبك لوظيفة "${jobTitle}" إلى قيد المراجعة والتدقيق 🔄`;
 
-          await (supabase.from('notifications') as any).insert([{
+          await insertNotificationSafe({
             user_id: applicantId,
-            to_id: applicantId,
             from_id: appUser.id,
             from_name: fullDisplayName,
             from_avatar: appUser.avatar || null,
             type: notifType,
+            target_id: appId,
             title: notifTitle,
             message: notifMessage,
-            data: {
-              application_id: appId,
-              job_title: jobTitle,
-              employer_id: appUser.id,
-              employer_name: userAccountName,
-              company: companyName || userAccountName,
-              company_name: companyName,
-              target_tab: 'jobs',
-              sub_tab: 'requests'
-            },
-            read: false,
             created_at: new Date().toISOString()
-          }]);
+          });
         } catch (notifErr) {
           console.warn('Applicant notification warning:', notifErr);
         }
@@ -865,7 +854,7 @@ export function MissionsView({
       const quickExp = (appUser as any).experience || (appUser as any).cv_data?.experienceText || '';
       const quickEdu = (appUser as any).education || (appUser as any).cv_data?.educationText || '';
       const quickLangs = (appUser as any).languages || (appUser as any).cv_data?.languages || [];
-      const { error } = await jobService.applyToJob(appUser.id, job.employer_id, {
+      const { data: quickApplyData, error } = await jobService.applyToJob(appUser.id, job.employer_id, {
         jobId: job.id,
         skills: quickSkills,
         cvUrl: cvUrl,
@@ -894,21 +883,16 @@ export function MissionsView({
       if (error) throw error;
       if (job.employer_id && job.employer_id !== appUser.id) {
         try {
-          await (supabase as any).from('notifications').insert({
+          const insertedQuickRow = Array.isArray(quickApplyData) ? quickApplyData[0] : quickApplyData;
+          await insertNotificationSafe({
             user_id: job.employer_id,
             from_id: appUser.id,
+            from_name: appUser.name || (appUser as any).fullName || null,
+            from_avatar: appUser.avatar || null,
             type: 'job_application',
-            target_id: job.id,
+            target_id: insertedQuickRow?.id || job.id,
             title: 'طلب توظيف جديد',
             message: `تقدم ${appUser.name || 'مرشح'} لوظيفة ${job.title || 'شاغرة'}`,
-            read: false,
-            data: {
-              job_id: job.id,
-              job_title: job.title,
-              company: job.company,
-              applicant_id: appUser.id,
-              applicant_name: appUser.name || (appUser as any).fullName || '',
-            },
           });
         } catch (_) {}
       }

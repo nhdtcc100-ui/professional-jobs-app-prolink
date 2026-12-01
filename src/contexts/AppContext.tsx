@@ -3,6 +3,7 @@ import React, { createContext, useContext, useState, useEffect, useRef, useCallb
 import { supabase } from '../lib/supabase';
 import { AppUser, Post, Job, AppConnection, AppNotification } from '../types';
 import { authService, postService, jobService, networkService, profileService } from '../lib/services';
+import { insertNotificationSafe } from '../lib/services/jobService';
 import { callService } from '../lib/services/callService';
 import { sanitizeInput } from '../lib/utils/sanitize';
 import { isUserAdmin, canUserPostAndInteract } from '../lib/utils/roleUtils';
@@ -1999,22 +2000,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       if (job.employer_id && job.employer_id !== appUser.id) {
         try {
-          await (supabase as any).from('notifications').insert({
+          await insertNotificationSafe({
             user_id: job.employer_id,
             from_id: appUser.id,
+            from_name: appUser.name || (appUser as any).fullName || null,
+            from_avatar: appUser.avatar || null,
             type: 'job_application',
-            target_id: job.id,
+            target_id: insertedId || job.id,
             title: 'طلب توظيف جديد',
             message: `تقدم ${appUser.name || 'مرشح'} لوظيفة ${job.title || 'شاغرة'}`,
-            read: false,
-            data: {
-              job_id: job.id,
-              job_title: job.title,
-              company: job.company,
-              applicant_id: appUser.id,
-              applicant_name: appUser.name || (appUser as any).fullName || '',
-              application_id: insertedId || null,
-            },
           });
         } catch (_) {}
       }

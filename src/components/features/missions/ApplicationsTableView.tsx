@@ -1305,11 +1305,15 @@ function ApplicationsListViewContent({
                                       </span>
                                     )}
                                   </div>
-                                  {(resolved.title || resolved.phone || app.cover_letter) && (
-                                    <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400 line-clamp-1">
-                                      {[resolved.title, resolved.phone, app.cover_letter].filter(Boolean).join(' • ')}
-                                    </p>
-                                  )}
+                                  {(() => {
+                                    const cleanSentCover = decodeAppMetaFromCoverLetter(app.cover_letter).coverLetter;
+                                    if (!resolved.title && !resolved.phone && !cleanSentCover) return null;
+                                    return (
+                                      <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400 line-clamp-1 break-words [overflow-wrap:anywhere] min-w-0">
+                                        {[resolved.title, resolved.phone, cleanSentCover].filter(Boolean).join(' • ')}
+                                      </p>
+                                    );
+                                  })()}
                                 </div>
                               )}
 
@@ -1942,17 +1946,23 @@ function ApplicationsListViewContent({
                       </section>
 
                       {/* 📝 Cover Letter */}
-                      {app.cover_letter && (
-                        <section className="space-y-3">
-                          <h4 className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest flex items-center gap-2 px-1">
-                            <MessageSquare size={14} className="text-indigo-600 dark:text-indigo-400" />
-                            رسالة التقديم المرفقة
-                          </h4>
-                          <div className="p-5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm">
-                            <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed font-medium whitespace-pre-wrap">{app.cover_letter}</p>
-                          </div>
-                        </section>
-                      )}
+                      {(() => {
+                        const cleanCoverLetterText = decodeAppMetaFromCoverLetter(app.cover_letter).coverLetter;
+                        if (!cleanCoverLetterText) return null;
+                        return (
+                          <section className="space-y-3 min-w-0 max-w-full">
+                            <h4 className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest flex items-center gap-2 px-1">
+                              <MessageSquare size={14} className="text-indigo-600 dark:text-indigo-400 shrink-0" />
+                              <span>رسالة التقديم المرفقة</span>
+                            </h4>
+                            <div className="p-4 sm:p-5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden max-w-full min-w-0">
+                              <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed font-medium whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                                {cleanCoverLetterText}
+                              </p>
+                            </div>
+                          </section>
+                        );
+                      })()}
 
                       {/* 🏆 Experience, Education & Skills */}
                       <section className="space-y-3">
@@ -2213,9 +2223,11 @@ function ApplicationsListViewContent({
                                   {!canUseMessaging && app.applicant_data?.phone && (
                                     <button
                                       onClick={() => openContactMenu({ phone: app.applicant_data?.phone, name: app.applicant_data?.name, cvUrl: app.cv_url || (app.applicant_data as any)?.cvUrl })}
+                                      title="تواصل"
                                       className="flex-1 min-w-[130px] py-4 bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl text-xs font-black transition-all flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/25 active:scale-95 cursor-pointer"
                                     >
-                                      <Phone size={16} /> تواصل: واتساب / اتصال
+                                      <Phone size={15} />
+                                      <span>تواصل</span>
                                     </button>
                                   )}
                                 </>
