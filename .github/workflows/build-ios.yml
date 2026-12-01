@@ -44,20 +44,45 @@ jobs:
       - name: Sync Capacitor iOS
         run: npx cap sync ios
 
-      - name: Archive unsigned iOS App
+      - name: Resolve Swift Package Dependencies
+        env:
+          GIT_CONFIG_COUNT: "0"
         run: |
+          set -o pipefail
+          mkdir -p build/ios
+          xcodebuild \
+            -resolvePackageDependencies \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -clonedSourcePackagesDirPath "$PWD/build/ios/SourcePackages" 2>&1 | tee build/ios/spm.log || {
+              echo "::error::SPM: $(grep -iE 'error:|fatal:|failed' build/ios/spm.log | tail -n 10 | tr '\n' ' | ')"
+              exit 1
+            }
+
+      - name: Archive unsigned iOS App
+        env:
+          GIT_CONFIG_COUNT: "0"
+        run: |
+          set -o pipefail
+          mkdir -p build/ios
           xcodebuild \
             -project ios/App/App.xcodeproj \
             -scheme App \
             -configuration Release \
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \
-            -archivePath build/ios/ProLink.xcarchive \
+            -clonedSourcePackagesDirPath "$PWD/build/ios/SourcePackages" \
+            -archivePath "$PWD/build/ios/ProLink.xcarchive" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_STYLE=Manual \
+            PROVISIONING_PROFILE_SPECIFIER="" \
             DEVELOPMENT_TEAM="" \
-            archive
+            archive 2>&1 | tee build/ios/xcodebuild.log || {
+              echo "::error::ARCHIVE: $(grep -iE 'error:|fatal:|failed' build/ios/xcodebuild.log | tail -n 12 | tr '\n' ' | ')"
+              exit 1
+            }
 
       - name: Package unsigned IPA
         run: |
