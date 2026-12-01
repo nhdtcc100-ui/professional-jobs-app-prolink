@@ -15,6 +15,8 @@ import {
   Building2,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
+  ChevronUp,
   Scale,
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
@@ -27,7 +29,7 @@ import { whatsappUrl } from '../../lib/utils/contact';
 /* ─────────────────────────────────────────────────────────────
    Constants
 ───────────────────────────────────────────────────────────── */
-const SUPPORT_PHONE   = '07724053743';
+const SUPPORT_PHONE = '07724053743';
 const SUPPORT_PHONE_2 = '07724053748';
 
 /* ─────────────────────────────────────────────────────────────
@@ -63,14 +65,20 @@ const SUPPORT_TABLE = 'support_messages';
 ───────────────────────────────────────────────────────────── */
 export const AboutPage: React.FC<AboutPageProps> = ({ onBack, appUser, initialTab, supportOnly = false }) => {
   const { allUsers = [], platformSettings, canUseSupportChat } = useAppContext();
-  type Tab = 'overview' | 'terms' | 'labor' | 'privacy' | 'support';
-  const [activeTab, setActiveTab] = useState<Tab>(initialTab || (supportOnly ? 'support' : 'overview'));
+  type Tab = 'overview' | 'labor' | 'support';
+  const normalizedInitialTab: Tab =
+    initialTab === 'terms' || initialTab === 'privacy'
+      ? 'overview'
+      : ((initialTab as Tab) || (supportOnly ? 'support' : 'overview'));
+  const [activeTab, setActiveTab] = useState<Tab>(normalizedInitialTab);
+  const [openTerms, setOpenTerms] = useState<boolean>(initialTab === 'privacy' ? false : true);
+  const [openPrivacy, setOpenPrivacy] = useState<boolean>(initialTab === 'terms' ? false : true);
 
   /* ── Support chat state ────────────────────────────────── */
-  const [chatMsg, setChatMsg]         = useState('');
-  const [sending, setSending]         = useState(false);
-  const [messages, setMessages]       = useState<SupportMessage[]>([]);
-  const [adminId, setAdminId]         = useState<string | null>(null);
+  const [chatMsg, setChatMsg] = useState('');
+  const [sending, setSending] = useState(false);
+  const [messages, setMessages] = useState<SupportMessage[]>([]);
+  const [adminId, setAdminId] = useState<string | null>(null);
   const [chatLoading, setChatLoading] = useState(false);
   const [telegramHandle, setTelegramHandle] = useState<string>(() => telegramSupportService.getCachedHandle());
 
@@ -177,7 +185,7 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onBack, appUser, initialTa
             .order("created_at", { ascending: true });
           if (data) setMessages(data as SupportMessage[]);
         }
-      } catch (_) {}
+      } catch (_) { }
     };
 
     pullAndRefresh();
@@ -297,13 +305,11 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onBack, appUser, initialTa
     }
   };
 
-  /* ── Tabs config ────────────────────────────────────────── */
+  /* ── Tabs config (3 main tabs only; Terms & Privacy are nested inside Overview) ── */
   const TABS = [
-    { id: 'overview' as Tab, label: 'عن المنصة',         icon: Building2 },
-    { id: 'terms'    as Tab, label: 'شروط الاستخدام',    icon: FileText },
-    { id: 'labor'    as Tab, label: 'قانون العمل',        icon: Scale },
-    { id: 'privacy'  as Tab, label: 'الخصوصية',          icon: Lock },
-    { id: 'support'  as Tab, label: 'الدعم',             icon: HeadphonesIcon },
+    { id: 'overview' as Tab, label: 'عن المنصة', icon: Building2 },
+    { id: 'labor' as Tab, label: 'قانون العمل', icon: Scale },
+    { id: 'support' as Tab, label: 'الدعم', icon: HeadphonesIcon },
   ];
 
   /* ═══════════════════════════════════════════════════════════
@@ -378,16 +384,15 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onBack, appUser, initialTa
 
       {/* ── Tab Bar (Hidden in direct Support mode) ────────────────────────────────────────── */}
       {!supportOnly && (
-        <div className="flex gap-1.5 p-1.5 bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm overflow-x-auto no-scrollbar">
+        <div className="grid grid-cols-3 gap-1.5 p-1.5 bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm">
           {TABS.map((t) => (
             <button
               key={t.id}
               onClick={() => setActiveTab(t.id)}
-              className={`flex items-center justify-center gap-1.5 px-[clamp(0.625rem,2vw,1rem)] py-2.5 rounded-xl text-[clamp(0.6875rem,2vw,0.75rem)] font-black transition-all flex-1 min-w-fit whitespace-nowrap cursor-pointer ${
-                activeTab === t.id
+              className={`min-w-0 flex items-center justify-center gap-1.5 px-2.5 sm:px-4 py-2.5 rounded-xl text-[clamp(0.7rem,2vw,0.8rem)] font-black transition-all cursor-pointer overflow-hidden ${activeTab === t.id
                   ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20'
                   : 'text-slate-500 dark:text-slate-400 hover:text-blue-600 hover:bg-slate-50 dark:hover:bg-slate-700'
-              }`}
+                }`}
             >
               <t.icon size={15} className="shrink-0" />
               <span className="truncate">{t.label}</span>
@@ -407,7 +412,7 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onBack, appUser, initialTa
           className="space-y-5"
         >
 
-          {/* ══ OVERVIEW ══ */}
+          {/* ══ OVERVIEW (includes nested Terms of Use & Privacy Policy) ══ */}
           {activeTab === 'overview' && (
             <div className="space-y-5">
               <div className="bg-white dark:bg-slate-800 rounded-[clamp(1.25rem,3vw,2rem)] p-[clamp(1rem,3.2vw,2rem)] space-y-4 border border-slate-100 dark:border-slate-700 shadow-sm">
@@ -422,9 +427,9 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onBack, appUser, initialTa
               {/* 3 feature cards */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 {[
-                  { num: '01', color: 'blue',   title: 'الرادار الدائري',        body: 'استكشاف الكفاءات حولك بنفس المدينة والمسمى الوظيفي بتصميم دائري تفاعلي.' },
-                  { num: '02', color: 'indigo',  title: 'نظام متابعة المتقدمين', body: 'لوحة تحكم كاملة لإدارة المتقدمين وفرز السير الذاتية بضغطة زر.' },
-                  { num: '03', color: 'purple',  title: 'مراسلة آمنة',           body: 'تواصل مهني مباشر بدون الحاجة لمشاركة الأرقام الشخصية.' },
+                  { num: '01', color: 'blue', title: 'الرادار الدائري', body: 'استكشاف الكفاءات حولك بنفس المدينة والمسمى الوظيفي بتصميم دائري تفاعلي.' },
+                  { num: '02', color: 'indigo', title: 'نظام متابعة المتقدمين', body: 'لوحة تحكم كاملة لإدارة المتقدمين وفرز السير الذاتية بضغطة زر.' },
+                  { num: '03', color: 'purple', title: 'مراسلة آمنة', body: 'تواصل مهني مباشر بدون الحاجة لمشاركة الأرقام الشخصية.' },
                 ].map(c => (
                   <div key={c.num} className="bg-white dark:bg-slate-800 rounded-[clamp(1.25rem,3vw,2rem)] p-[clamp(1rem,2.8vw,1.5rem)] space-y-3 border border-slate-100 dark:border-slate-700 shadow-sm">
                     <div className={`w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-${c.color}-100 dark:bg-${c.color}-900/30 text-${c.color}-600 dark:text-${c.color}-400 flex items-center justify-center font-black text-base sm:text-lg`}>
@@ -435,25 +440,79 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onBack, appUser, initialTa
                   </div>
                 ))}
               </div>
-            </div>
-          )}
 
-          {/* ══ TERMS ══ */}
-          {activeTab === 'terms' && (
-            <div className="bg-white dark:bg-slate-800 rounded-[clamp(1.25rem,3vw,2rem)] p-[clamp(1rem,3.2vw,2rem)] space-y-5 border border-slate-100 dark:border-slate-700 shadow-sm">
-              <h3 className="text-lg font-black text-slate-800 dark:text-white mb-4">شروط وأحكام الاستخدام</h3>
-              <div className="space-y-5">
-                {[
-                  { title: '1. قبول الشروط',             body: 'باستخدامك لمنصة عمل، فإنك توافق على الالتزام بكافة الشروط والأحكام المنصوص عليها هنا.' },
-                  { title: '2. صحة البيانات',            body: 'يتعهد المستخدم بنشر بيانات صحيحة ودقيقة في ملفه الشخصي وفي إعلانات الوظائف المنشأة.' },
-                  { title: '3. السلوك المهني',           body: 'تمنع المنصة أي شكل من أشكال الاحتيال أو النشر العشوائي أو استخدام التواصل لغير أغراض التوظيف.' },
-                  { title: '4. حقوق الملكية والتحفظات', body: 'تحتفظ إدارة المنصة بحق تقييد أي حساب يخالف المعايير المهنية.' },
-                ].map(item => (
-                  <div key={item.title} className="border-r-2 border-blue-200 dark:border-blue-700 pr-4">
-                    <h4 className="font-black text-slate-800 dark:text-white text-sm mb-1.5">{item.title}</h4>
-                    <p className="text-xs font-medium text-slate-600 dark:text-slate-300 leading-relaxed">{item.body}</p>
+              {/* ── شروط الاستخدام (مدرجة داخل عن المنصة) ── */}
+              <div className="bg-white dark:bg-slate-800 rounded-[clamp(1.25rem,3vw,2rem)] border border-slate-100 dark:border-slate-700 shadow-sm overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setOpenTerms(v => !v)}
+                  className="w-full p-[clamp(1rem,3vw,1.5rem)] flex items-center justify-between gap-3 text-right cursor-pointer hover:bg-slate-50/70 dark:hover:bg-slate-700/30 transition-colors"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-2xl bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                      <FileText size={18} />
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="text-sm sm:text-base font-black text-slate-800 dark:text-white truncate">شروط وأحكام الاستخدام</h3>
+                      <p className="text-[11px] font-bold text-slate-400 dark:text-slate-500 truncate">الالتزام المهني وضوابط استخدام المنصة</p>
+                    </div>
                   </div>
-                ))}
+                  <span className="p-2 rounded-xl bg-slate-100 dark:bg-slate-700/60 text-slate-500 dark:text-slate-300 shrink-0">
+                    {openTerms ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                  </span>
+                </button>
+                {openTerms && (
+                  <div className="px-[clamp(1rem,3.2vw,2rem)] pb-[clamp(1rem,3.2vw,2rem)] pt-1 space-y-4 border-t border-slate-100 dark:border-slate-700/60">
+                    {[
+                      { title: '1. قبول الشروط', body: 'باستخدامك لمنصة عمل، فإنك توافق على الالتزام بكافة الشروط والأحكام المنصوص عليها هنا.' },
+                      { title: '2. صحة البيانات', body: 'يتعهد المستخدم بنشر بيانات صحيحة ودقيقة في ملفه الشخصي وفي إعلانات الوظائف المنشأة.' },
+                      { title: '3. السلوك المهني', body: 'تمنع المنصة أي شكل من أشكال الاحتيال أو النشر العشوائي أو استخدام التواصل لغير أغراض التوظيف.' },
+                      { title: '4. حقوق الملكية والتحفظات', body: 'تحتفظ إدارة المنصة بحق تقييد أي حساب يخالف المعايير المهنية.' },
+                    ].map(item => (
+                      <div key={item.title} className="border-r-2 border-blue-200 dark:border-blue-700 pr-4 pt-1">
+                        <h4 className="font-black text-slate-800 dark:text-white text-sm mb-1">{item.title}</h4>
+                        <p className="text-xs font-medium text-slate-600 dark:text-slate-300 leading-relaxed">{item.body}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* ── الخصوصية (مدرجة داخل عن المنصة) ── */}
+              <div className="bg-white dark:bg-slate-800 rounded-[clamp(1.25rem,3vw,2rem)] border border-slate-100 dark:border-slate-700 shadow-sm overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setOpenPrivacy(v => !v)}
+                  className="w-full p-[clamp(1rem,3vw,1.5rem)] flex items-center justify-between gap-3 text-right cursor-pointer hover:bg-slate-50/70 dark:hover:bg-slate-700/30 transition-colors"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-2xl bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+                      <Lock size={18} />
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="text-sm sm:text-base font-black text-slate-800 dark:text-white truncate">سياسة حماية الخصوصية</h3>
+                      <p className="text-[11px] font-bold text-slate-400 dark:text-slate-500 truncate">حماية البيانات الشخصية وخصوصية الاتصالات</p>
+                    </div>
+                  </div>
+                  <span className="p-2 rounded-xl bg-slate-100 dark:bg-slate-700/60 text-slate-500 dark:text-slate-300 shrink-0">
+                    {openPrivacy ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                  </span>
+                </button>
+                {openPrivacy && (
+                  <div className="px-[clamp(1rem,3.2vw,2rem)] pb-[clamp(1rem,3.2vw,2rem)] pt-1 space-y-4 border-t border-slate-100 dark:border-slate-700/60">
+                    {[
+                      { title: '1. جمع البيانات', body: 'نجمع البيانات الأساسية بغرض عرض ملفك المهني وتمكين خوارزمية المطابقة.' },
+                      { title: '2. تشفير الاتصالات', body: 'تتم الاتصالات عبر بروتوكول مشفر End-to-End ولا تملك المنصة تسجيل المكالمات.' },
+                      { title: '3. عدم مشاركة البيانات', body: 'نلتزم بعدم بيع أو مشاركة بيانات المستخدمين مع أي أطراف خارجية.' },
+                      { title: '4. التحكم في الحساب', body: 'يحق للمستخدم تعديل أو حذف بياناته في أي وقت عبر إعدادات الملف الشخصي.' },
+                    ].map(item => (
+                      <div key={item.title} className="border-r-2 border-indigo-200 dark:border-indigo-700 pr-4 pt-1">
+                        <h4 className="font-black text-slate-800 dark:text-white text-sm mb-1">{item.title}</h4>
+                        <p className="text-xs font-medium text-slate-600 dark:text-slate-300 leading-relaxed">{item.body}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -631,26 +690,6 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onBack, appUser, initialTa
               </div>
             </div>
           )}
-          {/* ══ PRIVACY ══ */}
-          {activeTab === 'privacy' && (
-            <div className="bg-white dark:bg-slate-800 rounded-[clamp(1.25rem,3vw,2rem)] p-[clamp(1rem,3.2vw,2rem)] space-y-5 border border-slate-100 dark:border-slate-700 shadow-sm">
-              <h3 className="text-lg font-black text-slate-800 dark:text-white mb-4">سياسة حماية الخصوصية</h3>
-              <div className="space-y-5">
-                {[
-                  { title: '1. جمع البيانات',                   body: 'نجمع البيانات الأساسية بغرض عرض ملفك المهني وتمكين خوارزمية المطابقة.' },
-                  { title: '2. تشفير الاتصالات',                body: 'تتم الاتصالات عبر بروتوكول مشفر End-to-End ولا تملك المنصة تسجيل المكالمات.' },
-                  { title: '3. عدم مشاركة البيانات',            body: 'نلتزم بعدم بيع أو مشاركة بيانات المستخدمين مع أي أطراف خارجية.' },
-                  { title: '4. التحكم في الحساب',              body: 'يحق للمستخدم تعديل أو حذف بياناته في أي وقت عبر إعدادات الملف الشخصي.' },
-                ].map(item => (
-                  <div key={item.title} className="border-r-2 border-indigo-200 dark:border-indigo-700 pr-4">
-                    <h4 className="font-black text-slate-800 dark:text-white text-sm mb-1.5">{item.title}</h4>
-                    <p className="text-xs font-medium text-slate-600 dark:text-slate-300 leading-relaxed">{item.body}</p>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
           {/* ══ SUPPORT — Inline Chat ══ */}
           {activeTab === 'support' && (
             <div className="space-y-4">
@@ -696,80 +735,79 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onBack, appUser, initialTa
 
               {/* Chat window — admin-only until opened by admin */}
               {canUseSupportChat && (
-              <div
-                className="bg-white dark:bg-slate-800 rounded-[clamp(1.25rem,3vw,2rem)] border border-slate-100 dark:border-slate-700 shadow-sm flex flex-col overflow-hidden"
-                style={{ minHeight: 'clamp(16rem, 42dvh, 26rem)', maxHeight: 'clamp(22rem, 58dvh, 38rem)' }}
-              >
-                {/* Messages area */}
-                <div className="flex-1 overflow-y-auto p-5 space-y-3">
-                  {chatLoading ? (
-                    <div className="flex items-center justify-center h-32">
-                      <span className="animate-spin border-2 border-blue-400 border-t-transparent rounded-full w-6 h-6" />
-                    </div>
-                  ) : messages.length === 0 ? (
-                    <div className="flex flex-col items-center justify-center h-32 text-center">
-                      <MessageCircle size={32} className="text-slate-200 dark:text-slate-600 mb-3" />
-                      <p className="text-sm font-black text-slate-400 dark:text-slate-500">ابدأ المحادثة مع فريق الدعم</p>
-                      <p className="text-[10px] text-slate-300 dark:text-slate-600 mt-1">سيردّ عليك في أقرب وقت</p>
-                    </div>
-                  ) : (
-                    messages.map((msg) => {
-                      const isMe = msg.sender_id === appUser?.id;
-                      const time = new Date(msg.created_at).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
-                      return (
-                        <div key={msg.id} className={`flex ${isMe ? 'justify-start' : 'justify-end'}`}>
-                          <div className={`max-w-[78%] px-4 py-2.5 rounded-2xl text-sm font-medium leading-relaxed shadow-sm ${
-                            isMe
-                              ? 'bg-blue-600 text-white rounded-tr-sm'
-                              : 'bg-slate-100 dark:bg-slate-700 text-slate-800 dark:text-white rounded-tl-sm'
-                          }`}>
-                            {msg.content}
-                            <p className={`text-[9px] mt-1 font-bold opacity-70 text-left`}>{time}</p>
+                <div
+                  className="bg-white dark:bg-slate-800 rounded-[clamp(1.25rem,3vw,2rem)] border border-slate-100 dark:border-slate-700 shadow-sm flex flex-col overflow-hidden"
+                  style={{ minHeight: 'clamp(16rem, 42dvh, 26rem)', maxHeight: 'clamp(22rem, 58dvh, 38rem)' }}
+                >
+                  {/* Messages area */}
+                  <div className="flex-1 overflow-y-auto p-5 space-y-3">
+                    {chatLoading ? (
+                      <div className="flex items-center justify-center h-32">
+                        <span className="animate-spin border-2 border-blue-400 border-t-transparent rounded-full w-6 h-6" />
+                      </div>
+                    ) : messages.length === 0 ? (
+                      <div className="flex flex-col items-center justify-center h-32 text-center">
+                        <MessageCircle size={32} className="text-slate-200 dark:text-slate-600 mb-3" />
+                        <p className="text-sm font-black text-slate-400 dark:text-slate-500">ابدأ المحادثة مع فريق الدعم</p>
+                        <p className="text-[10px] text-slate-300 dark:text-slate-600 mt-1">سيردّ عليك في أقرب وقت</p>
+                      </div>
+                    ) : (
+                      messages.map((msg) => {
+                        const isMe = msg.sender_id === appUser?.id;
+                        const time = new Date(msg.created_at).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+                        return (
+                          <div key={msg.id} className={`flex ${isMe ? 'justify-start' : 'justify-end'}`}>
+                            <div className={`max-w-[78%] px-4 py-2.5 rounded-2xl text-sm font-medium leading-relaxed shadow-sm ${isMe
+                                ? 'bg-blue-600 text-white rounded-tr-sm'
+                                : 'bg-slate-100 dark:bg-slate-700 text-slate-800 dark:text-white rounded-tl-sm'
+                              }`}>
+                              {msg.content}
+                              <p className={`text-[9px] mt-1 font-bold opacity-70 text-left`}>{time}</p>
+                            </div>
                           </div>
-                        </div>
-                      );
-                    })
-                  )}
-                  <div ref={bottomRef} />
-                </div>
+                        );
+                      })
+                    )}
+                    <div ref={bottomRef} />
+                  </div>
 
-                {/* Input bar */}
-                <div className="border-t border-slate-100 dark:border-slate-700 p-4 flex gap-3 items-end">
-                  {!appUser ? (
-                    <p className="text-xs text-slate-400 dark:text-slate-500 font-medium text-center w-full">يجب تسجيل الدخول لإرسال رسالة</p>
-                  ) : (
-                    <>
-                      <textarea
-                        value={chatMsg}
-                        onChange={(e) => {
-                          let val = e.target.value;
-                          if (val.length > chatMsg.length) {
-                            const lastChar = val.slice(-1);
-                            if (lastChar === '،' || lastChar === ',') {
-                              val = val + ' ';
+                  {/* Input bar */}
+                  <div className="border-t border-slate-100 dark:border-slate-700 p-4 flex gap-3 items-end">
+                    {!appUser ? (
+                      <p className="text-xs text-slate-400 dark:text-slate-500 font-medium text-center w-full">يجب تسجيل الدخول لإرسال رسالة</p>
+                    ) : (
+                      <>
+                        <textarea
+                          value={chatMsg}
+                          onChange={(e) => {
+                            let val = e.target.value;
+                            if (val.length > chatMsg.length) {
+                              const lastChar = val.slice(-1);
+                              if (lastChar === '،' || lastChar === ',') {
+                                val = val + ' ';
+                              }
                             }
+                            setChatMsg(val);
+                          }}
+                          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSend(); } }}
+                          placeholder="اكتب رسالتك هنا... (Enter للإرسال)"
+                          rows={2}
+                          className="flex-1 resize-none bg-slate-50 dark:bg-slate-700/60 border border-slate-200 dark:border-slate-600 rounded-2xl px-4 py-3 text-sm font-medium text-slate-800 dark:text-white outline-none focus:ring-4 focus:ring-blue-50 dark:focus:ring-blue-900/20 focus:border-blue-300 dark:focus:border-blue-700 transition-all placeholder:text-slate-400"
+                        />
+                        <button
+                          onClick={handleSend}
+                          disabled={!chatMsg.trim() || sending}
+                          className="flex items-center justify-center w-11 h-11 bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white rounded-2xl transition-all shadow-md shadow-blue-500/20 active:scale-95 shrink-0 self-end cursor-pointer"
+                        >
+                          {sending
+                            ? <span className="animate-spin border-2 border-white border-t-transparent rounded-full w-4 h-4" />
+                            : <Send size={18} />
                           }
-                          setChatMsg(val);
-                        }}
-                        onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSend(); } }}
-                        placeholder="اكتب رسالتك هنا... (Enter للإرسال)"
-                        rows={2}
-                        className="flex-1 resize-none bg-slate-50 dark:bg-slate-700/60 border border-slate-200 dark:border-slate-600 rounded-2xl px-4 py-3 text-sm font-medium text-slate-800 dark:text-white outline-none focus:ring-4 focus:ring-blue-50 dark:focus:ring-blue-900/20 focus:border-blue-300 dark:focus:border-blue-700 transition-all placeholder:text-slate-400"
-                      />
-                      <button
-                        onClick={handleSend}
-                        disabled={!chatMsg.trim() || sending}
-                        className="flex items-center justify-center w-11 h-11 bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white rounded-2xl transition-all shadow-md shadow-blue-500/20 active:scale-95 shrink-0 self-end cursor-pointer"
-                      >
-                        {sending
-                          ? <span className="animate-spin border-2 border-white border-t-transparent rounded-full w-4 h-4" />
-                          : <Send size={18} />
-                        }
-                      </button>
-                    </>
-                  )}
+                        </button>
+                      </>
+                    )}
+                  </div>
                 </div>
-              </div>
               )}
 
               {/* Hours note */}

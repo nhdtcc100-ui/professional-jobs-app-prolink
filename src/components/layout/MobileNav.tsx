@@ -24,7 +24,7 @@ interface MobileNavProps {
   logout: () => void;
   setShowAdmin: (show: boolean) => void;
   theme?: 'light' | 'dark' | 'khaki';
-  toggleTheme?: () => void;
+  toggleTheme?: (e?: any) => void;
 }
 
 const NAV_ITEMS = [
@@ -157,7 +157,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
       icon: any;
       color: string;
       badge?: number | string;
-      onClick: () => void;
+      onClick: (e?: any) => void;
       preload?: () => void;
     }> = [];
 
@@ -269,7 +269,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
         label: nextLabel,
         icon: NextIcon,
         color: theme === 'light' ? 'text-indigo-500' : theme === 'dark' ? (canUseKhakiTheme ? 'text-lime-600' : 'text-amber-500') : 'text-amber-500',
-        onClick: () => toggleTheme(),
+        onClick: (e?: any) => toggleTheme(e),
       });
     }
 
@@ -718,9 +718,9 @@ export const MobileNav: React.FC<MobileNavProps> = ({
                         }}
                         onPointerEnter={() => setHoverTab(it.id)}
                         onPointerLeave={() => setHoverTab(null)}
-                        onClick={() => {
+                        onClick={(e) => {
                           // ⚡ Urgent — no startTransition so drawer items navigate immediately
-                          it.onClick();
+                          it.onClick(e);
                           setShowMobileMenu(false);
                         }}
                         whileTap={{ scale: 0.96 }}

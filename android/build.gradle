@@ -23,13 +23,6 @@ allprojects {
         google()
         mavenCentral()
     }
-    configurations.all {
-        resolutionStrategy.eachDependency { details ->
-            if (details.requested.group == 'org.jetbrains.kotlin') {
-                details.useVersion "2.2.20"
-            }
-        }
-    }
 }
 
 task clean(type: Delete) {

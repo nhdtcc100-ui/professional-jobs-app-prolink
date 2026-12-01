@@ -168,9 +168,9 @@ export function DrawerItem({
   );
 }
 
-export function NavDropdownItem({ icon, label, onClick, color = 'text-slate-600' }: { icon: React.ReactNode, label: string, onClick: () => void, color?: string }) {
+export function NavDropdownItem({ icon, label, onClick, color = 'text-slate-600 dark:text-slate-200' }: { icon: React.ReactNode, label: string, onClick: (e?: any) => void, color?: string }) {
   return (
-    <button onClick={onClick} className={`flex items-center gap-2.5 w-full text-right p-2.5 hover:bg-slate-50 rounded-xl transition-all ${color}`}>
+    <button onClick={(e) => onClick(e)} className={`flex items-center gap-2.5 w-full text-right p-2.5 hover:bg-slate-50 dark:hover:bg-slate-700/60 rounded-xl transition-all cursor-pointer ${color}`}>
        {icon}
        <span className="text-xs font-bold">{label}</span>
     </button>

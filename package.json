@@ -6,8 +6,8 @@
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
     "build": "vite build",
-    "build:android": "vite build && cap sync android",
-    "cap:sync": "vite build && cap sync android",
+    "build:android": "vite build --base=./ && cap sync android",
+    "cap:sync": "vite build --base=./ && cap sync android",
     "cap:open": "cap open android",
     "preview": "vite preview",
     "ship": "git add -A && git commit -m \"chore: update app\" && git push origin main",

@@ -1558,49 +1558,63 @@ export function ModernProfileView({
       </motion.div>
 
       {/* ─── Profile Sub-Navigation Tabs with Animated Sliding Pill ─── */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl p-1.5 border border-slate-100 dark:border-slate-800 shadow-sm flex items-center gap-1.5 relative select-none">
+      <div className="bg-slate-100/90 dark:bg-slate-900/90 rounded-2xl p-1.5 border border-slate-200/70 dark:border-slate-800 shadow-inner grid grid-cols-2 gap-1.5 relative select-none isolate">
         <button
           type="button"
           onClick={() => setActiveProfileTab('info')}
-          className={`flex-1 py-2.5 rounded-xl text-xs font-black transition-all relative z-10 flex items-center justify-center gap-2 cursor-pointer ${
+          className={`min-w-0 w-full px-2.5 sm:px-4 py-2 rounded-xl text-xs font-black transition-colors relative z-10 flex items-center justify-center gap-2 overflow-hidden cursor-pointer ${
             activeProfileTab === 'info'
               ? 'text-white'
-              : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+              : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
           }`}
         >
           {activeProfileTab === 'info' && (
             <motion.div
               layoutId="profile-tab-indicator"
-              className="absolute inset-0 bg-gradient-to-r from-[#0a66c2] to-[#004182] rounded-xl shadow-md z-[-1]"
+              className="absolute inset-0 bg-gradient-to-l from-[#0a66c2] to-[#004182] rounded-xl shadow-md shadow-blue-600/20 -z-10"
               transition={{ type: 'spring', stiffness: 450, damping: 32 }}
             />
           )}
-          <User size={15} />
-          <span>الملف الشخصي</span>
+          <span className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+            activeProfileTab === 'info'
+              ? 'bg-white/20 text-white'
+              : 'bg-white dark:bg-slate-800 text-[#0a66c2] dark:text-blue-400 border border-slate-200/60 dark:border-slate-700/60 shadow-2xs'
+          }`}>
+            <User size={13} className="shrink-0" />
+          </span>
+          <span className="truncate leading-tight">الملف الشخصي</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveProfileTab('posts')}
-          className={`flex-1 py-2.5 rounded-xl text-xs font-black transition-all relative z-10 flex items-center justify-center gap-2 cursor-pointer ${
+          className={`min-w-0 w-full px-2.5 sm:px-4 py-2 rounded-xl text-xs font-black transition-colors relative z-10 flex items-center justify-center gap-1.5 sm:gap-2 overflow-hidden cursor-pointer ${
             activeProfileTab === 'posts'
               ? 'text-white'
-              : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+              : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
           }`}
         >
           {activeProfileTab === 'posts' && (
             <motion.div
               layoutId="profile-tab-indicator"
-              className="absolute inset-0 bg-gradient-to-r from-[#0a66c2] to-[#004182] rounded-xl shadow-md z-[-1]"
+              className="absolute inset-0 bg-gradient-to-l from-[#0a66c2] to-[#004182] rounded-xl shadow-md shadow-blue-600/20 -z-10"
               transition={{ type: 'spring', stiffness: 450, damping: 32 }}
             />
           )}
-          <FileText size={15} />
-          <span>المنشورات والمقالات</span>
-          <span className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-bold ${
+          <span className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
             activeProfileTab === 'posts'
               ? 'bg-white/20 text-white'
-              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+              : 'bg-white dark:bg-slate-800 text-[#0a66c2] dark:text-blue-400 border border-slate-200/60 dark:border-slate-700/60 shadow-2xs'
+          }`}>
+            <FileText size={13} className="shrink-0" />
+          </span>
+          <span className="truncate leading-tight">
+            المنشورات<span className="hidden sm:inline"> والمقالات</span>
+          </span>
+          <span className={`shrink-0 min-w-[1.35rem] h-5 px-1.5 rounded-full inline-flex items-center justify-center text-[10px] font-mono font-black leading-none transition-colors ${
+            activeProfileTab === 'posts'
+              ? 'bg-white/25 text-white'
+              : 'bg-blue-50 dark:bg-slate-800 text-[#0a66c2] dark:text-blue-400 border border-blue-100 dark:border-slate-700'
           }`}>
             {profilePosts.length}
           </span>
@@ -2020,9 +2034,9 @@ export function ModernProfileView({
           className="space-y-4"
         >
           {/* Header Action Bar */}
-          <div className="flex items-center justify-between p-4 bg-white dark:bg-slate-900 rounded-3xl border border-slate-100 dark:border-slate-800 shadow-sm">
-            <div>
-              <h3 className="font-black text-sm text-slate-800 dark:text-white">منشورات ومقالات {profile?.name}</h3>
+          <div className="flex items-center justify-between gap-3 flex-wrap p-4 bg-white dark:bg-slate-900 rounded-3xl border border-slate-100 dark:border-slate-800 shadow-sm">
+            <div className="min-w-0 flex-1">
+              <h3 className="font-black text-sm text-slate-800 dark:text-white truncate">منشورات ومقالات {profile?.name}</h3>
               <p className="text-[11px] font-bold text-slate-400 mt-0.5">
                 {profilePosts.length === 0 ? 'لا توجد مشاركات حتى الآن' : `${profilePosts.length} مشاركة منشورة`}
               </p>
@@ -2031,10 +2045,10 @@ export function ModernProfileView({
               <button
                 type="button"
                 onClick={() => { setActiveTab?.('home'); addToast('يمكنك كتابة مقال أو مشاركة صورة من صندوق النشر 🚀'); }}
-                className="px-4 py-2 bg-gradient-to-r from-purple-600 to-indigo-600 text-white text-xs font-black rounded-xl shadow-md hover:brightness-110 active:scale-95 transition-all flex items-center gap-1.5 cursor-pointer"
+                className="shrink-0 px-3.5 py-2 bg-gradient-to-l from-[#0a66c2] to-indigo-600 text-white text-xs font-black rounded-xl shadow-md shadow-blue-600/20 hover:brightness-110 active:scale-95 transition-all inline-flex items-center gap-1.5 whitespace-nowrap overflow-hidden cursor-pointer"
               >
-                <FileText size={14} />
-                <span>+ مقال / منشور جديد</span>
+                <FileText size={14} className="shrink-0" />
+                <span>منشور جديد</span>
               </button>
             )}
           </div>

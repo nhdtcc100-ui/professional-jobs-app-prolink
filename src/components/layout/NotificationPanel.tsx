@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
@@ -23,6 +23,8 @@ interface NotificationPanelProps {
   setActiveTab: (tab: string) => void;
   handleAcceptSync: (notif: AppNotification) => Promise<void>;
   addToast: (msg: string, type?: 'success' | 'error' | 'info' | 'warning') => void;
+  /** مرجع زر الجرس لتحديد موضع البوب-أب واتجاه الانبثاق */
+  bellButtonRef?: React.MutableRefObject<HTMLElement | null>;
 }
 
 // ── Notification Type Visual Configuration ──────────────────────────────────
@@ -624,7 +626,8 @@ export const NotificationPanel: React.FC<NotificationPanelProps> = ({
   setShowNotifications,
   setActiveTab,
   handleAcceptSync,
-  addToast
+  addToast,
+  bellButtonRef,
 }) => {
   const [filter, setFilter] = useState<'all' | 'unread' | 'connections' | 'jobs_social'>('all');
   const { markNotificationAsRead, deleteReadNotifications, deleteAllNotifications, allUsers = [], setSelectedProfile, setSelectedChat } = useAppContext();
@@ -830,33 +833,92 @@ export const NotificationPanel: React.FC<NotificationPanelProps> = ({
     handleClosePanel();
   };
 
+  const computeAnchorLayout = useCallback(() => {
+    if (typeof window === 'undefined') {
+      return { top: 72, left: 12, width: 420, maxHeight: 480, originX: 210, originY: -24, clipX: 210, clipR: 600 };
+    }
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const rect = bellButtonRef?.current?.getBoundingClientRect();
+    const hasBellRect = Boolean(rect && rect.width > 0 && rect.height > 0);
+    const panelWidth = vw < 640 ? Math.max(280, vw - 24) : Math.min(448, vw - 32);
+    const panelTop = hasBellRect ? Math.max(12, Math.round(rect!.bottom + 8)) : 72;
+    const bellCenterX = hasBellRect ? rect!.left + rect!.width / 2 : vw * 0.5;
+    const bellCenterY = hasBellRect ? rect!.top + rect!.height / 2 : 36;
+
+    // على الشاشات الصغيرة: توسيط أفقي متماثل بمسافة متساوية؛ وعلى الأكبر: محاذاة مباشرة أسفل زر الجرس
+    const panelLeft = vw < 640
+      ? Math.round((vw - panelWidth) / 2)
+      : Math.round(Math.max(16, Math.min(bellCenterX - panelWidth / 2, vw - panelWidth - 16)));
+
+    const maxHeight = Math.max(240, Math.min(540, Math.floor(vh - panelTop - (vw < 768 ? 96 : 24))));
+    const originX = Math.round(bellCenterX - panelLeft);
+    const originY = Math.round(bellCenterY - panelTop);
+    const clipX = Math.max(12, Math.min(panelWidth - 12, originX));
+    const clipR = Math.ceil(Math.hypot(Math.max(clipX, panelWidth - clipX), maxHeight) + 32);
+
+    return { top: panelTop, left: panelLeft, width: panelWidth, maxHeight, originX, originY, clipX, clipR };
+  }, [bellButtonRef]);
+
+  const [anchorLayout, setAnchorLayout] = useState(computeAnchorLayout);
+
+  useLayoutEffect(() => {
+    setAnchorLayout(computeAnchorLayout());
+    const onResize = () => setAnchorLayout(computeAnchorLayout());
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [computeAnchorLayout]);
+
   const panelContent = (
     <div className="fixed inset-0 z-[9999] pointer-events-none" dir="rtl">
-      {/* Background Overlay - ثابت دائماً في الشاشة أينما كان السكرول */}
-      <div 
-        className="fixed inset-0 bg-black/25 dark:bg-black/50 backdrop-blur-xs pointer-events-auto transition-opacity" 
-        onClick={handleClosePanel} 
+      {/* Overlay خفيف لإغلاق التنبيهات عند النقر خارجها مع إبقاء التركيز على الجزء العلوي */}
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={{ duration: 0.2 }}
+        className="fixed inset-0 bg-black/15 dark:bg-black/35 backdrop-blur-[1px] pointer-events-auto"
+        onClick={handleClosePanel}
       />
-      
-      {/* نافذة الإشعارات العائمة — تتوسط الشاشة بمسافة متساوية من اليمين واليسار */}
+
+      {/* بوب-أب الإشعارات — يفتح في الجزء العلوي أسفل الزر مباشرة وينبثق بموجة دائرية من زر الجرس */}
       <div
-        className="fixed inset-0 z-[10000] pointer-events-none flex items-center justify-center px-4 sm:px-6"
+        className="fixed z-[10000] pointer-events-auto"
         style={{
-          paddingTop: 'calc(env(safe-area-inset-top, 0px) + var(--topbar-h, 64px) + 0.5rem)',
-          paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 5rem)',
+          top: `${anchorLayout.top}px`,
+          left: `${anchorLayout.left}px`,
+          width: `${anchorLayout.width}px`,
         }}
       >
         <motion.div
-          initial={{ opacity: 0, y: -12, scale: 0.95 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: -12, scale: 0.95 }}
-          transition={{ type: 'spring', stiffness: 420, damping: 30 }}
-          className="w-full max-w-[28rem] mx-auto pointer-events-auto shadow-2xl rounded-[1.5rem] sm:rounded-[2rem]"
+          initial={{
+            opacity: 0,
+            scale: 0.22,
+            clipPath: `circle(0px at ${anchorLayout.clipX}px 0px)`,
+          }}
+          animate={{
+            opacity: 1,
+            scale: 1,
+            clipPath: `circle(${anchorLayout.clipR}px at ${anchorLayout.clipX}px 0px)`,
+          }}
+          exit={{
+            opacity: 0,
+            scale: 0.25,
+            clipPath: `circle(0px at ${anchorLayout.clipX}px 0px)`,
+          }}
+          transition={{
+            duration: 0.36,
+            ease: [0.22, 1, 0.36, 1],
+          }}
+          style={{
+            transformOrigin: `${anchorLayout.originX}px ${anchorLayout.originY}px`,
+          }}
+          className="w-full pointer-events-auto shadow-2xl rounded-[1.5rem] will-change-transform"
         >
           <div
-            className="bg-white/98 dark:bg-slate-900/98 backdrop-blur-2xl rounded-[1.5rem] sm:rounded-[2rem] shadow-2xl border border-slate-200/90 dark:border-slate-800 overflow-hidden ring-1 ring-black/10 flex flex-col"
+            className="bg-white/98 dark:bg-slate-900/98 backdrop-blur-2xl rounded-[1.5rem] shadow-2xl border border-slate-200/90 dark:border-slate-800 overflow-hidden ring-1 ring-black/10 flex flex-col"
             style={{
-              maxHeight: 'min(calc(100dvh - 11rem), 82dvh)',
+              maxHeight: `${anchorLayout.maxHeight}px`,
               minHeight: '12rem',
             }}
           >

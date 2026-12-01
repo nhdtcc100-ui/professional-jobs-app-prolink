@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useRef, useEffect } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
 import { Home, Users, Briefcase, Globe, MessageSquare, Bell, ChevronDown, Crown, User as UserIcon, Shield, LogOut, Moon, Sun, Phone, Building2, Wrench, LogIn, Settings, Palette } from 'lucide-react';
 import { NavbarItem, NavDropdownItem } from './';
 import { AppUser, AppNotification } from '../../types';
@@ -21,7 +22,9 @@ interface NavbarProps {
   setIsSelectingRole: (selecting: boolean) => void;
   logout: () => void;
   theme?: 'light' | 'dark' | 'khaki';
-  toggleTheme?: () => void;
+  toggleTheme?: (e?: any) => void;
+  /** ref مرسل للخارج لمعرفة موضع زر الجرس */
+  bellButtonRef?: React.MutableRefObject<HTMLElement | null>;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -40,9 +43,29 @@ export const Navbar: React.FC<NavbarProps> = ({
   setIsSelectingRole,
   logout,
   theme,
-  toggleTheme
+  toggleTheme,
+  bellButtonRef,
 }) => {
   const { unreadMessagesCount, pendingRequestsCount, unreadNotificationsCount, isGuestMode, canUseMessaging, canUseNetwork, canUseKhakiTheme } = useAppContext();
+  // مراجع زر الإشعارات للديسكتوب والموبايل لاختيار الزر المرئي فعلياً
+  const desktopBellRef = useRef<HTMLDivElement>(null);
+  const mobileBellRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!bellButtonRef) return;
+    const syncVisibleBellRef = () => {
+      const mRect = mobileBellRef.current?.getBoundingClientRect();
+      const dRect = desktopBellRef.current?.getBoundingClientRect();
+      if (mRect && mRect.width > 0) {
+        bellButtonRef.current = mobileBellRef.current;
+      } else if (dRect && dRect.width > 0) {
+        bellButtonRef.current = desktopBellRef.current;
+      }
+    };
+    syncVisibleBellRef();
+    window.addEventListener('resize', syncVisibleBellRef);
+    return () => window.removeEventListener('resize', syncVisibleBellRef);
+  }, [bellButtonRef, showNotifications, appUser?.id]);
 
   return (
     <nav
@@ -175,13 +198,19 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           {/* Notifications Tab - only for logged in members */}
           {!isGuestMode && appUser && (
-            <div className="relative h-full flex items-center overflow-visible z-20">
+            <div
+              ref={desktopBellRef}
+              className="relative h-full flex items-center overflow-visible z-20"
+            >
               <NavbarItem
                 icon={<Bell size={22} />}
                 label="الإشعارات"
                 active={showNotifications}
                 onClick={(e) => {
                   e?.preventDefault();
+                  if (bellButtonRef && desktopBellRef.current) {
+                    bellButtonRef.current = desktopBellRef.current;
+                  }
                   setShowNotifications(!showNotifications);
                 }}
               />
@@ -289,19 +318,63 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
         </div>
 
-        {/* Mobile right: Bell + Avatar or Login */}
+        {/* Mobile right: Theme + Bell + Avatar or Login */}
         <div className="flex items-center gap-2 shrink-0">
+          {toggleTheme && (
+            <button
+              type="button"
+              onClick={(e) => toggleTheme(e)}
+              className="p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-2xl transition-all border border-slate-100/80 dark:border-slate-700/60 active:scale-90 cursor-pointer flex items-center justify-center"
+              title={theme === 'light' ? 'الوضع الليلي' : theme === 'dark' ? (canUseKhakiTheme ? 'الثيم الكاكي' : 'الوضع الفاتح') : 'الوضع الفاتح'}
+              aria-label="تغيير الثيم"
+            >
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.span
+                  key={theme || 'light'}
+                  initial={{ rotate: -45, scale: 0.6, opacity: 0 }}
+                  animate={{ rotate: 0, scale: 1, opacity: 1 }}
+                  exit={{ rotate: 45, scale: 0.6, opacity: 0 }}
+                  transition={{ duration: 0.18 }}
+                  className="flex items-center justify-center"
+                >
+                  {theme === 'light' ? (
+                    <Moon size={18} className="text-indigo-600" />
+                  ) : theme === 'dark' ? (
+                    canUseKhakiTheme ? (
+                      <Palette size={18} className="text-lime-600" />
+                    ) : (
+                      <Sun size={18} className="text-amber-500" />
+                    )
+                  ) : (
+                    <Sun size={18} className="text-amber-600" />
+                  )}
+                </motion.span>
+              </AnimatePresence>
+            </button>
+          )}
           {appUser ? (
             <>
               <div className="relative">
                 <button
-                  onClick={() => setShowNotifications(!showNotifications)}
-                  className="p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-400 hover:bg-slate-100 rounded-2xl transition-all border border-slate-100/50 dark:border-slate-700/50"
+                  ref={mobileBellRef}
+                  type="button"
+                  onClick={(e) => {
+                    if (bellButtonRef) {
+                      bellButtonRef.current = e.currentTarget;
+                    }
+                    setShowNotifications(!showNotifications);
+                  }}
+                  aria-label="الإشعارات"
+                  className={`p-2.5 rounded-2xl transition-all border active:scale-90 cursor-pointer ${
+                    showNotifications
+                      ? 'bg-blue-50 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400 border-blue-200 dark:border-blue-700/60 shadow-xs'
+                      : 'bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 border-slate-100/80 dark:border-slate-700/60'
+                  }`}
                 >
                   <Bell size={18} />
                 </button>
                 {unreadNotificationsCount > 0 && (
-                  <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 notif-badge-premium text-[8px] rounded-full shadow-md animate-pulse">
+                  <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 notif-badge-premium text-[8px] rounded-full shadow-md animate-pulse pointer-events-none">
                     {unreadNotificationsCount > 9 ? '9+' : unreadNotificationsCount}
                   </span>
                 )}

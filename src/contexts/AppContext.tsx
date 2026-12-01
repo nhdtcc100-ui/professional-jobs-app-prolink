@@ -88,7 +88,7 @@ interface AppContextType {
   // Theme State
   theme: 'light' | 'dark' | 'khaki';
   setTheme: (t: 'light' | 'dark' | 'khaki') => void;
-  toggleTheme: () => void;
+  toggleTheme: (e?: any) => void;
   isMockEnabled?: boolean;
   
   // Actions

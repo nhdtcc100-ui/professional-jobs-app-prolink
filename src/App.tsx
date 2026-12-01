@@ -39,6 +39,7 @@ import { jobService } from './lib/services/jobService';
 import { AlertBanner } from './components/features/security/AlertBanner';
 import { SecurityAlertToast } from './components/features/security/SecurityAlertToast';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
+import { AmalSplashLoader } from './components/common/AmalSplashLoader';
 import { RecedeCard } from './components/common/RecedeCard';
 import { GuestBanner } from './components/common/GuestBanner';
 import { isJobPoster, canUserPostAndInteract } from './lib/utils/roleUtils';
@@ -132,6 +133,24 @@ function App() {
     }
     return true;
   }, [appUser, addToast]);
+
+  const bellButtonRef = useRef<HTMLElement | null>(null);
+  const [bootSplashReady, setBootSplashReady] = useState<boolean>(() => {
+    try {
+      return Boolean(sessionStorage.getItem('prolink_boot_splash_done'));
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    if (bootSplashReady) return;
+    const timer = setTimeout(() => {
+      try { sessionStorage.setItem('prolink_boot_splash_done', '1'); } catch {}
+      setBootSplashReady(true);
+    }, 920);
+    return () => clearTimeout(timer);
+  }, [bootSplashReady]);
 
   const [isApplying, setIsApplying] = useState(false);
   const [applyingJob, setApplyingJob] = useState<Job | null>(null);
@@ -826,38 +845,8 @@ function App() {
     (g.description || '').toLowerCase().includes(searchQuery.toLowerCase())
   );
 
-  if (loading || (user && !appUser && !needsRole)) return (
-    <div className="min-h-screen bg-[#f0f4f8] dark:bg-[#090d16] flex flex-col items-center justify-center relative overflow-hidden" dir="rtl">
-      <IcyBackground />
-      <div className="z-10 flex flex-col items-center">
-        <div className="relative group">
-          <div className="w-24 h-24 border-4 border-blue-600/20 rounded-[2.5rem]" />
-          <div className="absolute top-0 w-24 h-24 border-4 border-blue-600 border-t-transparent rounded-[2.5rem] animate-spin" />
-          <div className="absolute inset-0 m-auto w-16 h-16 rounded-2xl overflow-hidden shadow-2xl border-2 border-white/40 bg-gradient-to-br from-[#0a2463] via-[#1e4fd9] to-[#002d5b] flex items-center justify-center">
-            <img 
-              src={`${import.meta.env.BASE_URL}logo.png`} 
-              className="w-full h-full object-cover" 
-              alt="منصة عمل" 
-              onError={(e) => {
-                const el = e.target as HTMLImageElement;
-                el.style.display = 'none';
-                const fb = el.parentElement?.querySelector('.logo-splash-fb') as HTMLElement;
-                if (fb) fb.style.display = 'flex';
-              }}
-            />
-            <div className="logo-splash-fb absolute inset-0 hidden items-center justify-center text-white font-black text-2xl">
-              ع
-            </div>
-          </div>
-        </div>
-        <div className="mt-8 text-center">
-          <h2 className="text-2xl font-black text-slate-800 dark:text-white tracking-tight mb-2">منصة عمل</h2>
-          <p className="font-bold text-slate-400 uppercase tracking-[0.3em] text-[10px] animate-pulse">
-            جاري التحميل في منصة عمل...
-          </p>
-        </div>
-      </div>
-    </div>
+  if (loading || (user && !appUser && !needsRole) || !bootSplashReady) return (
+    <AmalSplashLoader />
   );
 
   // requireAuth تم نقله إلى الأعلى (قبل early returns) لإصلاح React Error #300
@@ -933,6 +922,7 @@ function App() {
           toggleProRank={toggleProRank} setShowAdmin={setShowAdmin}
           setIsSelectingRole={setIsSelectingRole} logout={logout}
           theme={theme} toggleTheme={toggleTheme}
+          bellButtonRef={bellButtonRef}
         />
       )}
 
@@ -1081,6 +1071,7 @@ function App() {
               setReadNotifIds={setReadNotifIds} setNotifications={setNotifications}
               setShowNotifications={setShowNotifications} setActiveTab={setActiveTab}
               handleAcceptSync={handleAcceptSync} addToast={addToast}
+              bellButtonRef={bellButtonRef}
             />
           )}
         </AnimatePresence>
