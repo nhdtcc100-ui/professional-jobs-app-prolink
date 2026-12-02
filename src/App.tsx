@@ -149,7 +149,7 @@ function App() {
     const timer = setTimeout(() => {
       try { sessionStorage.setItem('prolink_boot_splash_done', '1'); } catch {}
       setBootSplashReady(true);
-    }, 1380);
+    }, 1150);
     return () => clearTimeout(timer);
   }, [bootSplashReady]);
 

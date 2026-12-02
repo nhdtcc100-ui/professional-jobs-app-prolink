@@ -721,12 +721,12 @@ button, a, input, select, textarea {
 
 .dark .metal-watermark::before,
 .dark .diwani-neon-card::before {
-  opacity: 0.30;
+  background-image: url('./assets/amal-watermark-neon.png');
+  opacity: 0.45;
   filter:
-    brightness(1.18)
-    contrast(1.06)
-    drop-shadow(0 10px 18px rgba(0, 0, 0, 0.90))
-    drop-shadow(0 0 12px rgba(59, 130, 246, 0.26));
+    drop-shadow(0 0 2px rgba(0, 242, 254, 0.95))
+    drop-shadow(0 0 8px rgba(56, 189, 248, 0.72))
+    drop-shadow(0 0 18px rgba(37, 99, 235, 0.45));
 }
 
 .khaki .metal-watermark::before,
@@ -748,12 +748,11 @@ button, a, input, select, textarea {
 
 .dark .metal-watermark:hover::before,
 .dark .diwani-neon-card:hover::before {
-  opacity: 0.42;
+  opacity: 0.65;
   filter:
-    brightness(1.24)
-    contrast(1.08)
-    drop-shadow(0 14px 24px rgba(0, 0, 0, 0.95))
-    drop-shadow(0 0 16px rgba(59, 130, 246, 0.36));
+    drop-shadow(0 0 3px rgba(0, 242, 254, 1))
+    drop-shadow(0 0 12px rgba(56, 189, 248, 0.85))
+    drop-shadow(0 0 24px rgba(37, 99, 235, 0.58));
   transform: rotate(-4deg) scale(1.05);
 }
 

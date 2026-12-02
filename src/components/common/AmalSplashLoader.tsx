@@ -1,65 +1,18 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { motion } from 'motion/react';
 import { IcyBackground } from '../layout/IcyBackground';
 import { useAppContext } from '../../contexts/AppContext';
 
 /**
- * شاشة التحميل الأولية لمنصة «عمل»
- * تعتمد على صورة «عمل» ثلاثية الأبعاد (1.jpeg بعد عزل الخلفية مع الظل):
- * تقطع الكلمة إلى أحرفها الثلاثة (ع ← م ← ل) التي تنطلق منفصلةً ثم تلتحم بدقة
- * مع بروز الظل ثلاثي الأبعاد دون أي تداخل في الخلفيات.
+ * شاشة الانتظار والتحميل الأولية لمنصة «عمل»
+ * تعرض شعار المنصة ثلاثي الأبعاد (logo.png — الحقيبة وشعار عمل من 2.jpeg)
+ * بحركة دوران وإمالة وطفو ثلاثية الأبعاد سلسة مع ظل أرضي ديناميكي دون أي تداخل في الخلفيات.
  */
 export const AmalSplashLoader: React.FC = () => {
   const { theme } = useAppContext();
   const baseUrl = import.meta.env.BASE_URL || './';
+  const [imgFailed, setImgFailed] = useState(false);
   const cycleDuration = 2.4;
-
-  // ثلاثة أجزاء متطابقة الإحداثيات (745x607) تنطلق منفصلة وتلتحم عند (0, 0)
-  const slices = [
-    {
-      id: 'ain',
-      label: 'ع',
-      src: `${baseUrl}amal-slice-ain.png`,
-      times: [0, 0.14, 0.26, 0.78, 0.92, 1],
-      opacity: [0, 1, 1, 1, 0, 0],
-      x: [56, 8, 0, 0, 32, 56],
-      y: [-40, -6, 0, 0, -24, -40],
-      rotateZ: [14, 2, 0, 0, 8, 14],
-      rotateY: [-24, -4, 0, 0, -14, -24],
-      scale: [0.82, 1.03, 1, 1, 0.9, 0.82],
-      dotTimes: [0, 0.12, 0.78, 0.94, 1],
-      dotOpacity: [0.3, 1, 1, 0.3, 0.3],
-    },
-    {
-      id: 'meem',
-      label: 'م',
-      src: `${baseUrl}amal-slice-meem.png`,
-      times: [0, 0.10, 0.26, 0.38, 0.78, 0.92, 1],
-      opacity: [0, 0, 1, 1, 1, 0, 0],
-      x: [8, 8, 2, 0, 0, 4, 8],
-      y: [58, 58, 6, 0, 0, 36, 58],
-      rotateZ: [-8, -8, -1, 0, 0, -5, -8],
-      rotateY: [18, 18, 2, 0, 0, 10, 18],
-      scale: [0.82, 0.82, 1.03, 1, 1, 0.9, 0.82],
-      dotTimes: [0, 0.14, 0.28, 0.78, 0.94, 1],
-      dotOpacity: [0.3, 0.3, 1, 1, 0.3, 0.3],
-    },
-    {
-      id: 'lam',
-      label: 'ل',
-      src: `${baseUrl}amal-slice-lam.png`,
-      times: [0, 0.22, 0.36, 0.48, 0.78, 0.92, 1],
-      opacity: [0, 0, 1, 1, 1, 0, 0],
-      x: [-58, -58, -6, 0, 0, -34, -58],
-      y: [-26, -26, -3, 0, 0, -16, -26],
-      rotateZ: [-15, -15, -2, 0, 0, -9, -15],
-      rotateY: [24, 24, 3, 0, 0, 14, 24],
-      scale: [0.82, 0.82, 1.03, 1, 1, 0.9, 0.82],
-      dotTimes: [0, 0.24, 0.40, 0.78, 0.94, 1],
-      dotOpacity: [0.3, 0.3, 1, 1, 0.3, 0.3],
-    },
-  ];
-
   const isDark = theme === 'dark';
 
   return (
@@ -70,133 +23,108 @@ export const AmalSplashLoader: React.FC = () => {
       <IcyBackground />
 
       <div className="z-10 flex flex-col items-center justify-center text-center">
+        {/* مسرح الشعار ثلاثي الأبعاد */}
         <div
-          className="relative flex flex-col items-center"
-          style={{ perspective: '900px' }}
+          className="relative flex flex-col items-center justify-center py-4"
+          style={{ perspective: '1100px' }}
         >
-          {/* هالة إضاءة خلفية تتجاوب مع اكتمال الكلمة */}
+          {/* هالة إضاءة محيطة متناغمة مع الشعار */}
           <motion.div
             animate={{
-              opacity: [0.25, 0.7, 0.35],
-              scale: [0.88, 1.08, 0.88],
+              opacity: [0.3, 0.72, 0.3],
+              scale: [0.88, 1.12, 0.88],
             }}
             transition={{ duration: cycleDuration, repeat: Infinity, ease: 'easeInOut' }}
-            className="absolute -inset-x-10 -inset-y-4 rounded-full bg-gradient-to-r from-blue-600/20 via-indigo-500/20 to-sky-400/20 blur-3xl pointer-events-none"
+            className="absolute w-44 h-44 sm:w-52 sm:h-52 rounded-full bg-gradient-to-tr from-blue-600/25 via-indigo-500/20 to-cyan-400/25 blur-3xl pointer-events-none"
           />
 
-          {/* مسرح تقطيع وتجميع صورة «عمل» ثلاثية الأبعاد */}
-          <div
-            className="relative w-[248px] sm:w-[304px] aspect-[745/607] select-none"
+          {/* حلقة مدارية ثلاثية الأبعاد مائلة تدور بهدوء حول المجسم */}
+          <motion.div
+            animate={{ rotateZ: [0, 360] }}
+            transition={{ duration: 6.5, repeat: Infinity, ease: 'linear' }}
+            style={{ transform: 'rotateX(72deg)' }}
+            className="absolute w-44 h-44 sm:w-52 sm:h-52 rounded-full border border-dashed border-blue-500/30 dark:border-cyan-400/35 pointer-events-none"
+          />
+
+          {/* مجسم الشعار (2.jpeg) يتحرك بصورة ثلاثية الأبعاد حقيقية */}
+          <motion.div
+            animate={{
+              y: [0, -11, 0],
+              rotateY: [-22, 22, -22],
+              rotateX: [7, -7, 7],
+              rotateZ: [-2.5, 2.5, -2.5],
+              scale: [0.97, 1.04, 0.97],
+            }}
+            transition={{
+              duration: cycleDuration,
+              repeat: Infinity,
+              ease: 'easeInOut',
+            }}
             style={{ transformStyle: 'preserve-3d' }}
-            aria-label="عمل"
+            className="relative w-32 h-32 sm:w-40 sm:h-40 flex items-center justify-center will-change-transform bg-transparent"
           >
-            {slices.map((slice) => (
-              <motion.img
-                key={slice.id}
-                src={slice.src}
-                alt={slice.label}
+            {!imgFailed ? (
+              <img
+                src={`${baseUrl}logo.png`}
+                alt="شعار منصة عمل"
                 draggable={false}
                 loading="eager"
                 decoding="async"
-                animate={{
-                  opacity: slice.opacity,
-                  x: slice.x,
-                  y: slice.y,
-                  rotateZ: slice.rotateZ,
-                  rotateY: slice.rotateY,
-                  scale: slice.scale,
-                }}
-                transition={{
-                  duration: cycleDuration,
-                  times: slice.times,
-                  repeat: Infinity,
-                  ease: [0.22, 1, 0.36, 1],
-                }}
+                onError={() => setImgFailed(true)}
                 style={{
                   filter: isDark
-                    ? 'brightness(1.14) drop-shadow(0 16px 24px rgba(0, 0, 0, 0.85)) drop-shadow(0 0 14px rgba(59, 130, 246, 0.32))'
-                    : 'drop-shadow(0 12px 20px rgba(15, 23, 42, 0.22))',
+                    ? 'drop-shadow(0 18px 28px rgba(0, 0, 0, 0.88)) drop-shadow(0 0 18px rgba(56, 189, 248, 0.35))'
+                    : 'drop-shadow(0 16px 24px rgba(15, 23, 42, 0.24)) drop-shadow(0 4px 10px rgba(37, 99, 235, 0.14))',
                 }}
-                className="absolute inset-0 w-full h-full object-contain pointer-events-none will-change-transform"
+                className="w-full h-full object-contain pointer-events-none select-none bg-transparent"
               />
-            ))}
+            ) : (
+              <div className="w-24 h-24 rounded-3xl bg-gradient-to-br from-[#1e4fd9] to-[#0a2463] flex items-center justify-center shadow-2xl">
+                <span className="text-white font-black text-3xl leading-none">ع</span>
+              </div>
+            )}
+          </motion.div>
 
-            {/* طبقة الالتحام الموحد وإبراز الظل الكامل بعد اجتماع الحروف الثلاثة */}
-            <motion.img
-              src={`${baseUrl}amal-wordmark-3d.png`}
-              alt="شعار عمل ثلاثي الأبعاد"
-              draggable={false}
-              loading="eager"
-              decoding="async"
-              animate={{
-                opacity: [0, 0, 1, 1, 0, 0],
-                scale: [0.98, 0.98, 1.02, 1, 0.97, 0.98],
-              }}
-              transition={{
-                duration: cycleDuration,
-                times: [0, 0.38, 0.48, 0.76, 0.88, 1],
-                repeat: Infinity,
-                ease: [0.22, 1, 0.36, 1],
-              }}
-              style={{
-                filter: isDark
-                  ? 'brightness(1.18) drop-shadow(0 18px 28px rgba(0, 0, 0, 0.92)) drop-shadow(0 0 18px rgba(59, 130, 246, 0.38))'
-                  : 'drop-shadow(0 16px 24px rgba(15, 23, 42, 0.28)) drop-shadow(0 4px 10px rgba(37, 99, 235, 0.16))',
-              }}
-              className="absolute inset-0 w-full h-full object-contain pointer-events-none will-change-transform"
-            />
-          </div>
+          {/* ظل أرضي ديناميكي يتقلص عند ارتفاع الشعار ويتسع عند هبوطه */}
+          <motion.div
+            animate={{
+              scaleX: [1, 0.74, 1],
+              opacity: [0.34, 0.16, 0.34],
+            }}
+            transition={{
+              duration: cycleDuration,
+              repeat: Infinity,
+              ease: 'easeInOut',
+            }}
+            className="w-24 sm:w-28 h-3 mt-1 rounded-full bg-slate-900/50 dark:bg-black/75 blur-md pointer-events-none"
+          />
+        </div>
 
-          {/* شريط خط الأساس التفاعلي الذي يمتد مع اكتمال التجميع */}
-          <div className="w-44 sm:w-52 h-1.5 bg-slate-200/80 dark:bg-slate-800/80 rounded-full overflow-hidden shadow-inner mt-2 p-[1px]">
-            <motion.div
-              animate={{
-                scaleX: [0, 0.34, 0.68, 1, 1, 0],
-                opacity: [0.6, 1, 1, 1, 0.4, 0],
-              }}
-              transition={{
-                duration: cycleDuration,
-                times: [0, 0.16, 0.32, 0.48, 0.82, 1],
-                repeat: Infinity,
-                ease: 'easeInOut',
-              }}
-              style={{ transformOrigin: 'right center' }}
-              className="w-full h-full rounded-full bg-gradient-to-l from-[#0a66c2] via-blue-500 to-sky-400"
-            />
-          </div>
-
-          {/* مؤشرات تتبع الحروف الثلاثة */}
-          <div className="flex items-center gap-2.5 mt-4" dir="rtl">
-            {slices.map((item) => (
-              <motion.div
-                key={`dot-${item.id}`}
-                animate={{
-                  opacity: item.dotOpacity,
-                  scale: item.dotOpacity.map((o) => (o > 0.5 ? 1.15 : 0.9)),
-                }}
-                transition={{
-                  duration: cycleDuration,
-                  times: item.dotTimes,
-                  repeat: Infinity,
-                  ease: 'easeOut',
-                }}
-                className="w-6 h-6 rounded-lg bg-white/85 dark:bg-slate-800/90 border border-blue-200/70 dark:border-blue-800/60 shadow-xs flex items-center justify-center text-[11px] font-black text-[#0a66c2] dark:text-blue-300"
-              >
-                {item.label}
-              </motion.div>
-            ))}
-          </div>
+        {/* شريط التقدم الانسيابي */}
+        <div className="w-44 sm:w-52 h-1.5 bg-slate-200/80 dark:bg-slate-800/80 rounded-full overflow-hidden shadow-inner mt-3 p-[1px]">
+          <motion.div
+            animate={{
+              x: ['65%', '-65%', '65%'],
+              scaleX: [0.45, 0.85, 0.45],
+            }}
+            transition={{
+              duration: 1.6,
+              repeat: Infinity,
+              ease: 'easeInOut',
+            }}
+            className="w-full h-full rounded-full bg-gradient-to-l from-[#0a66c2] via-blue-500 to-cyan-400"
+          />
         </div>
 
         {/* العنوان والنص الفرعي */}
         <motion.div
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.35, delay: 0.1 }}
+          transition={{ duration: 0.35, delay: 0.08 }}
           className="mt-5 space-y-1.5"
         >
           <h2 className="text-lg sm:text-xl font-black text-slate-800 dark:text-white tracking-tight">
-            منصة <span className="text-[#0a66c2] dark:text-blue-400">عمل</span> أولاً
+            منصة <span className="text-[#0a66c2] dark:text-sky-400">عمل</span> أولاً
           </h2>
           <p className="text-[11px] font-bold text-slate-400 dark:text-slate-500 tracking-wide">
             جاري تجهيز مساحتك المهنية...
