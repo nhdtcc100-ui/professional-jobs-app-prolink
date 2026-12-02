@@ -319,7 +319,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
           ══════════════════════════════════════════════════════════════════════ */}
       {navStyle === 'dock' && (
       <div
-        className="md:hidden fixed bottom-0 left-0 right-0 z-[80] flex justify-center items-center pointer-events-none"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-[130] flex justify-center items-center pointer-events-none"
         style={{
           paddingBottom: 'calc(max(env(safe-area-inset-bottom, 0px), 0.75rem) + 0.35rem)',
           paddingLeft: '0.85rem',
@@ -403,6 +403,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
                   } else {
                     // ⚡ Urgent update — no startTransition so the tab switches
                     // immediately even if a lazy chunk or Keep-Alive render is pending
+                    setSelectedProfile(null);
                     setActiveTab(item.id);
                     setShowMobileMenu(false);
                     setShowNotifications?.(false);
@@ -506,7 +507,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
           ══════════════════════════════════════════════════════════════════════ */}
       {navStyle === 'compact' && (
         <div
-          className="md:hidden fixed bottom-0 left-0 right-0 z-[80] pointer-events-none"
+          className="md:hidden fixed bottom-0 left-0 right-0 z-[130] pointer-events-none"
           style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
         >
           <nav
@@ -532,6 +533,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
                     if (item.id === 'more') {
                       setShowMobileMenu(!showMobileMenu);
                     } else {
+                      setSelectedProfile(null);
                       setActiveTab(item.id);
                       setShowMobileMenu(false);
                       setShowNotifications?.(false);
@@ -559,7 +561,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
           ══════════════════════════════════════════════════════════════════════ */}
       {navStyle === 'drawer' && (
         <div
-          className="md:hidden fixed bottom-0 left-0 right-0 z-[80] pointer-events-none"
+          className="md:hidden fixed bottom-0 left-0 right-0 z-[130] pointer-events-none"
           style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
         >
           <nav
@@ -585,6 +587,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
                     if (item.id === 'more') {
                       setShowMobileMenu(!showMobileMenu);
                     } else {
+                      setSelectedProfile(null);
                       setActiveTab(item.id);
                       setShowMobileMenu(false);
                       setShowNotifications?.(false);
@@ -620,7 +623,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.2 }}
                 onClick={() => { if (backdropActiveRef.current) setShowMobileMenu(false); }}
-                className="fixed inset-0 z-[109] bg-black/40 backdrop-blur-xs"
+                className="fixed inset-0 z-[135] bg-black/40 backdrop-blur-xs"
               />
 
               {/* Floating Glassy Panel (RTL: right-2 top-2 bottom-2) */}
@@ -630,7 +633,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
                 initial="hidden"
                 animate="show"
                 exit="exit"
-                className="!fixed fixed right-2 top-2 bottom-2 z-[110] w-[84%] max-w-[325px]
+                className="!fixed fixed right-2 top-2 bottom-2 z-[140] w-[84%] max-w-[325px]
                            rounded-[28px] border border-white/40 dark:border-white/10 shadow-2xl
                            bg-white/80 dark:bg-slate-900/85 backdrop-blur-2xl
                            flex flex-col overflow-hidden diwani-neon-card"

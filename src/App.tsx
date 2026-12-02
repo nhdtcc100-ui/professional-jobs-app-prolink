@@ -940,7 +940,7 @@ function App() {
         />
       )}
 
-      {!showAdmin && !applyingJob && !isEditingApp && !detailFeed && !isPublishingArticle && !showPostFormGlobal && !editingFeedPost && !editingFeedJob && activeTab !== 'post-job' && activeTab !== 'profile' && (
+      {!showAdmin && !applyingJob && !isEditingApp && !detailFeed && !isPublishingArticle && !showPostFormGlobal && !editingFeedPost && !editingFeedJob && activeTab !== 'post-job' && (
         <MobileNav
           activeTab={activeTab} setActiveTab={setActiveTab}
           showMobileMenu={showMobileMenu} setShowMobileMenu={setShowMobileMenu}
