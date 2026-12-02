@@ -1242,6 +1242,15 @@ export function ModernProfileView({
   const saveBtn = 'w-full py-[clamp(0.9rem,2.5vw,1.3rem)] rounded-2xl sm:rounded-full bg-gradient-to-l from-[#0a66c2] to-[#004182] hover:from-[#004182] hover:to-[#0a66c2] text-white font-black text-[clamp(0.875rem,2.2vw,1.125rem)] transition-all shadow-xl shadow-[#0a66c2]/30 dark:shadow-[#0a66c2]/20 active:scale-[0.98] flex items-center justify-between px-[clamp(1.15rem,3.5vw,2.25rem)] cursor-pointer disabled:opacity-60';
   const iconBadge = 'w-[clamp(2.75rem,6vw,3.5rem)] h-[clamp(2.75rem,6vw,3.5rem)] rounded-2xl bg-gradient-to-br from-[#0a66c2] to-[#004182] flex items-center justify-center text-white shadow-lg shadow-[#0a66c2]/30 shrink-0';
 
+  const acceptedConnectionsCount = React.useMemo(() => {
+    if (!Array.isArray(connections) || !targetUserId) return 0;
+    return connections.filter(
+      (c: any) =>
+        c.status === 'accepted' &&
+        (c.requesterId === targetUserId || c.recipientId === targetUserId)
+    ).length;
+  }, [connections, targetUserId]);
+
   if (showCVBuilder) {
     return (
       <CVBuilderPage
@@ -1253,15 +1262,6 @@ export function ModernProfileView({
       />
     );
   }
-
-  const acceptedConnectionsCount = React.useMemo(() => {
-    if (!Array.isArray(connections) || !targetUserId) return 0;
-    return connections.filter(
-      (c: any) =>
-        c.status === 'accepted' &&
-        (c.requesterId === targetUserId || c.recipientId === targetUserId)
-    ).length;
-  }, [connections, targetUserId]);
 
   const isEmployerRole = role === 'employer' || Boolean(companyName.trim());
 

@@ -110,7 +110,7 @@ export const CVBuilderPage: React.FC<CVBuilderPageProps> = ({
     if (Array.isArray(savedCvData?.languages) && savedCvData.languages.length > 0) {
       return savedCvData.languages.map((l: any, i: number) => parseLangItem(l, i)).filter(Boolean);
     }
-    const saved = localStorage.getItem(`prolink_ats_languages_${appUser.id}`);
+    const saved = appUser?.id ? localStorage.getItem(`prolink_ats_languages_${appUser.id}`) : null;
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
@@ -119,7 +119,7 @@ export const CVBuilderPage: React.FC<CVBuilderPageProps> = ({
         }
       } catch (_) {}
     }
-    if (Array.isArray(appUser.languages) && appUser.languages.length > 0) {
+    if (Array.isArray(appUser?.languages) && appUser.languages.length > 0) {
       return appUser.languages.map((l: any, i: number) => parseLangItem(l, i)).filter(Boolean);
     }
     return [
@@ -135,18 +135,21 @@ export const CVBuilderPage: React.FC<CVBuilderPageProps> = ({
     if (Array.isArray(savedCvData?.workExperiences) && savedCvData.workExperiences.length > 0) {
       return [...savedCvData.workExperiences];
     }
-    const saved = localStorage.getItem(`prolink_ats_experiences_${appUser.id}`);
+    const saved = appUser?.id ? localStorage.getItem(`prolink_ats_experiences_${appUser.id}`) : null;
     if (saved) {
-      try { return JSON.parse(saved); } catch (_) {}
+      try {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      } catch (_) {}
     }
-    if (Array.isArray(appUser.workExperiences) && appUser.workExperiences.length > 0) {
+    if (Array.isArray(appUser?.workExperiences) && appUser.workExperiences.length > 0) {
       return [...appUser.workExperiences];
     }
     return [
       {
         id: 'exp-1',
         role: title || 'أخصائي مهني',
-        company: appUser.companyName || 'شركة رائدة',
+        company: appUser?.companyName || 'شركة رائدة',
         duration: '2023 - حتى الآن',
         tasks: 'قيادة وتنفيذ المهام التخصصية بكفاءة عالية، وتطوير أداء الفريق، وتحقيق أهداف المنشأة وفق أعلى المعايير.',
         skills: 'التخطيط، إدارة الوقت، حل المشكلات'
