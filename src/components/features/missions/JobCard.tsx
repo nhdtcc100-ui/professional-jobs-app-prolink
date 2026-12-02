@@ -218,7 +218,7 @@ export const JobCard = React.memo(({ job, onClick, delay = 0, compact = false, m
       animate={{ opacity: 1, y: 0 }}
       transition={{ delay: Math.min(delay, 0.4), duration: 0.4 }}
       onClick={() => onClick(job)}
-      className={`group rounded-[2.5rem] overflow-hidden cursor-pointer transition-all duration-700 active:scale-[0.98] flex flex-col h-full bg-white dark:bg-[#0f172a] border border-slate-100 dark:border-slate-800 diwani-neon-card
+      className={`group rounded-[2.5rem] overflow-hidden cursor-pointer transition-all duration-700 active:scale-[0.98] flex flex-col h-full bg-white dark:bg-[#0f172a] border border-slate-100 dark:border-slate-800 diwani-neon-card diwani-neon-card--job
         ${isActive 
           ? 'shadow-[0_15px_40px_rgba(0,0,0,0.03)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.3)] hover:shadow-[0_40px_80px_rgba(10,102,194,0.15)] hover:-translate-y-2' 
           : 'opacity-75 hover:opacity-100 shadow-sm'

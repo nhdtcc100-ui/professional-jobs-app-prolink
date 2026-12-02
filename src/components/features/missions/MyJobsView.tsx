@@ -89,7 +89,7 @@ export const MyJobsView: React.FC<MyJobsViewProps> = ({
                   exit={{ opacity: 0, x: 20 }}
                   transition={{ delay: idx * 0.05 }}
                 >
-                  <GlassCard className={`rounded-[2.5rem] border shadow-sm hover:shadow-xl transition-all bg-white/90 dark:bg-slate-800/90 overflow-hidden w-full max-w-full box-border diwani-neon-card ${
+                  <GlassCard className={`rounded-[2.5rem] border shadow-sm hover:shadow-xl transition-all bg-white/90 dark:bg-slate-800/90 overflow-hidden w-full max-w-full box-border diwani-neon-card diwani-neon-card--job ${
                     isActive ? 'border-slate-100 dark:border-slate-700' : 'border-amber-200/80 dark:border-amber-800/40'
                   }`}>
                     {/* ── بيانات الوظيفة ── */}
