@@ -10,6 +10,7 @@ import { useAppContext } from '../../contexts/AppContext';
 import { supabase } from '../../lib/supabase';
 import { preloadTab, loadAdminDashboard } from '../../lib/lazyPreload';
 import { isJobPoster } from '../../lib/utils/roleUtils';
+import { BrandLogo3D } from '../common/BrandLogo3D';
 
 interface MobileNavProps {
   activeTab: string;
@@ -708,8 +709,8 @@ export const MobileNav: React.FC<MobileNavProps> = ({
                     </>
                   ) : (
                     <div className="p-1 text-center">
-                      <div className="w-12 h-12 mx-auto rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center text-white shadow-lg shadow-blue-500/30 mb-2">
-                        <LogIn size={22} />
+                      <div className="flex justify-center mb-2">
+                        <BrandLogo3D size="md" floating />
                       </div>
                       <h3 className="font-black text-slate-900 dark:text-white text-sm">أهلاً بك في منصة عمل</h3>
                       <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5 leading-relaxed">

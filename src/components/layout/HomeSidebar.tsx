@@ -1,6 +1,7 @@
 import React from 'react';
 import { Info, ArrowLeft, Globe, Sparkles, Building2, ShieldCheck, X, Calendar, Wrench, Headphones } from 'lucide-react';
 import { GlassCard } from '../ui';
+import { BrandLogo3D } from '../common/BrandLogo3D';
 import { AppUser } from '../../types';
 import { preloadTab } from '../../lib/lazyPreload';
 
@@ -71,7 +72,7 @@ export const HomeSidebar: React.FC<HomeSidebarProps> = ({ appUser, setSelectedPr
   return (
     <div className="lg:col-span-3 space-y-6 hidden lg:block">
       {/* ── Services Market Card (Opens inside Home feed) ── */}
-      <GlassCard className="rounded-[2.5rem] border-none shadow-[0_15px_40px_rgba(10,102,194,0.08)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.3)] overflow-hidden bg-white/70 dark:bg-slate-900/40 backdrop-blur-xl border border-white/20 dark:border-slate-800/50 group">
+      <GlassCard className="rounded-[2.5rem] border-none shadow-[0_15px_40px_rgba(10,102,194,0.08)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.3)] overflow-hidden bg-white/70 dark:bg-slate-900/40 backdrop-blur-xl border border-white/20 dark:border-slate-800/50 group diwani-neon-card">
         <div className="p-6 space-y-4">
           <div className="flex items-center gap-3">
             <div className="w-11 h-11 bg-gradient-to-br from-amber-500 to-orange-600 rounded-2xl flex items-center justify-center text-white shadow-lg shadow-orange-500/25 group-hover:scale-105 transition-transform">
@@ -102,12 +103,14 @@ export const HomeSidebar: React.FC<HomeSidebarProps> = ({ appUser, setSelectedPr
       </GlassCard>
 
       {/* ── About Platform Card (Opens as Full Page View) ── */}
-      <GlassCard className="rounded-[2.5rem] border-none shadow-[0_15px_40px_rgba(10,102,194,0.08)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.3)] overflow-hidden bg-white/70 dark:bg-slate-900/40 backdrop-blur-xl border border-white/20 dark:border-slate-800/50 group">
+      <GlassCard className="rounded-[2.5rem] border-none shadow-[0_15px_40px_rgba(10,102,194,0.08)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.3)] overflow-hidden bg-white/70 dark:bg-slate-900/40 backdrop-blur-xl border border-white/20 dark:border-slate-800/50 group diwani-neon-card">
         <div className="p-6 space-y-4">
           <div className="flex items-center gap-3">
-            <div className="w-11 h-11 bg-gradient-to-br from-blue-600 to-indigo-600 rounded-2xl flex items-center justify-center text-white shadow-lg shadow-blue-500/25 group-hover:scale-105 transition-transform">
-              <Info size={22} />
-            </div>
+            <BrandLogo3D
+              size="sm"
+              onPreload={() => preloadTab('about')}
+              onActivate={handleOpenAboutPage}
+            />
             <div>
               <h3 className="text-sm font-black text-slate-800 dark:text-white uppercase tracking-tight">عن المنصة</h3>
               <p className="text-[10px] font-black text-blue-600 dark:text-blue-400 uppercase tracking-widest mt-0.5">منظومة التوظيف الرقمية</p>
@@ -139,7 +142,7 @@ export const HomeSidebar: React.FC<HomeSidebarProps> = ({ appUser, setSelectedPr
       </GlassCard>
 
       {/* ── Support Section Card (قسم الدعم) ── */}
-      <GlassCard className="rounded-[2.5rem] border-none shadow-[0_15px_40px_rgba(10,102,194,0.08)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.3)] overflow-hidden bg-white/70 dark:bg-slate-900/40 backdrop-blur-xl border border-white/20 dark:border-slate-800/50 group">
+      <GlassCard className="rounded-[2.5rem] border-none shadow-[0_15px_40px_rgba(10,102,194,0.08)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.3)] overflow-hidden bg-white/70 dark:bg-slate-900/40 backdrop-blur-xl border border-white/20 dark:border-slate-800/50 group diwani-neon-card">
         <div className="p-6 space-y-4">
           <div className="flex items-center gap-3">
             <div className="w-11 h-11 bg-gradient-to-br from-emerald-500 to-teal-600 rounded-2xl flex items-center justify-center text-white shadow-lg shadow-emerald-500/25 group-hover:scale-105 transition-transform">

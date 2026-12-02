@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Mail, Phone, Lock, User, ArrowRight, ShieldCheck, Sparkles, CheckCircle, AlertCircle, Wrench, Building2, MapPin, FileQuestion } from "lucide-react";
 import { GlassCard } from "../ui";
+import { BrandLogo3D } from "../common/BrandLogo3D";
 import { authService, unifiedAuth } from "../../lib/services/authService";
 import { detectIdentifierType, checkPasswordStrength, sanitizeInput, validateName } from "../../lib/security/inputValidator";
 import { supabase } from "../../lib/supabase";
@@ -208,10 +209,10 @@ export const AuthView: React.FC<AuthViewProps> = ({ onSuccess, handleGoogleLogin
       <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="w-full max-w-md z-10">
         <GlassCard className="p-8 rounded-3xl backdrop-blur-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xl shadow-blue-950/5 bg-white/90 dark:bg-slate-900/95 text-slate-800 dark:text-white">
           <div className="text-center mb-6">
-            <div className="w-14 h-14 bg-gradient-to-tr from-blue-600 to-indigo-600 rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-xl shadow-blue-500/25 border border-white/20">
-              <ShieldCheck className="w-8 h-8 text-white" />
+            <div className="flex justify-center mb-3">
+              <BrandLogo3D size="lg" floating />
             </div>
-            <h1 className="text-2xl font-black tracking-tight text-slate-900 dark:text-white mb-1">PROLINK</h1>
+            <h1 className="text-2xl font-black tracking-tight text-slate-900 dark:text-white mb-1">منصة عمل أولاً</h1>
             <p className="text-xs text-slate-500 dark:text-slate-400 font-bold">منصة التوظيف والفرص المهنية الأولى</p>
           </div>
 

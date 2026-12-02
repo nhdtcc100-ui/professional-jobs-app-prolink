@@ -41,7 +41,7 @@ export const IntelligenceCenter: React.FC<IntelligenceCenterProps> = ({
     <div className="lg:col-span-3 space-y-4 mb-10 md:mb-0 hidden lg:block">
       <div className="sticky top-20 space-y-4">
         {/* ── Profile Stats Card ── */}
-        <GlassCard className="card-3d rounded-[2.5rem] p-6 border-none shadow-2xl bg-white/70 dark:bg-slate-900/60 backdrop-blur-xl group border border-white/20 dark:border-slate-800">
+        <GlassCard className="card-3d rounded-[2.5rem] p-6 border-none shadow-2xl bg-white/70 dark:bg-slate-900/60 backdrop-blur-xl group border border-white/20 dark:border-slate-800 diwani-neon-card">
           <div className="space-y-5">
             {/* Profile Quick Summary */}
             <div 

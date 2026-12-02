@@ -2,6 +2,7 @@ import React, { useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Home, Users, Briefcase, Globe, MessageSquare, Bell, ChevronDown, Crown, User as UserIcon, Shield, LogOut, Moon, Sun, Phone, Building2, Wrench, LogIn, Settings, Palette } from 'lucide-react';
 import { NavbarItem, NavDropdownItem } from './';
+import { BrandLogo3D } from '../common/BrandLogo3D';
 import { AppUser, AppNotification } from '../../types';
 import { useAppContext } from '../../contexts/AppContext';
 import { preloadTab } from '../../lib/lazyPreload';
@@ -77,39 +78,32 @@ export const Navbar: React.FC<NavbarProps> = ({
 
         {/* Col 1 — Logo (right in RTL) */}
         <div className="flex items-center">
-          <div
-            className="relative group cursor-pointer"
-            onMouseEnter={() => preloadTab('about')}
-            onPointerDown={() => { setActiveTab('about'); setSearchQuery(''); setShowNotifications(false); }}
-            onClick={(e) => { e.preventDefault(); setActiveTab('about'); setSearchQuery(''); }}
-          >
-            <div className="absolute inset-0 bg-blue-500 blur-2xl opacity-0 group-hover:opacity-30 transition-opacity animate-pulse" />
-            <div className="relative flex items-center gap-2 md:gap-3">
-              <div className="relative w-10 h-10 md:w-12 md:h-12 rounded-2xl shadow-2xl shadow-blue-200/50 group-hover:scale-110 group-hover:rotate-[6deg] transition-all active:scale-90 overflow-hidden border border-white/20 bg-gradient-to-br from-[#0a2463] via-[#1e4fd9] to-[#002d5b]">
-                <img
-                  src={`${import.meta.env.BASE_URL}logo.png`}
-                  className="w-full h-full object-cover"
-                  alt="عمل"
-                  onError={(e) => {
-                    const el = e.target as HTMLImageElement;
-                    el.style.display = 'none';
-                    const fb = el.parentElement?.querySelector('.logo-fallback') as HTMLElement;
-                    if (fb) fb.style.display = 'flex';
-                  }}
-                />
-                <div className="logo-fallback absolute inset-0 hidden items-center justify-center">
-                  <span className="text-white font-black text-lg leading-none" style={{ fontFamily: 'Arial, sans-serif' }}>ع</span>
-                </div>
-                <div className="absolute inset-0 bg-gradient-to-tr from-white/0 via-white/10 to-white/0 opacity-0 group-hover:opacity-100 transition-opacity" />
+          <div className="relative group flex items-center gap-2 md:gap-3">
+            <BrandLogo3D
+              size="md"
+              onPreload={() => preloadTab('about')}
+              onActivate={() => {
+                setActiveTab('about');
+                setSearchQuery('');
+                setShowNotifications(false);
+              }}
+            />
+            <button
+              type="button"
+              onMouseEnter={() => preloadTab('about')}
+              onClick={() => {
+                setActiveTab('about');
+                setSearchQuery('');
+                setShowNotifications(false);
+              }}
+              className="hidden lg:flex flex-col text-right cursor-pointer bg-transparent border-0 p-0 focus:outline-none active:scale-95 transition-transform"
+            >
+              <div className="flex items-baseline gap-1">
+                <span className="text-xl font-black text-slate-900 dark:text-white leading-none tracking-tighter" style={{ fontFamily: 'Arial, sans-serif' }}>عمل</span>
+                <span className="text-sm font-black text-blue-600 dark:text-blue-400 leading-none tracking-tight">أولاً</span>
               </div>
-              <div className="hidden lg:flex flex-col">
-                <div className="flex items-baseline gap-1">
-                  <span className="text-xl font-black text-slate-900 dark:text-white leading-none tracking-tighter" style={{ fontFamily: 'Arial, sans-serif' }}>عمل</span>
-                  <span className="text-sm font-black text-blue-600 dark:text-blue-400 leading-none tracking-tight">أولاً</span>
-                </div>
-                <p className="text-[7px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-[0.25em] mt-0.5">منصة عمل أولاً</p>
-              </div>
-            </div>
+              <p className="text-[7px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-[0.25em] mt-0.5">منصة عمل أولاً</p>
+            </button>
           </div>
         </div>
 
@@ -300,23 +294,15 @@ export const Navbar: React.FC<NavbarProps> = ({
       {/* ─── Mobile ─── */}
       <div className="md:hidden flex items-center justify-between px-3 h-16">
         {/* Logo */}
-        <div
-          className="relative group cursor-pointer shrink-0"
-          onClick={() => { setActiveTab('about'); setSearchQuery(''); }}
-        >
-          <div className="relative w-10 h-10 rounded-2xl shadow-lg overflow-hidden bg-gradient-to-br from-[#0a2463] via-[#1e4fd9] to-[#002d5b]">
-            <img src={`${import.meta.env.BASE_URL}logo.png`} className="w-full h-full object-cover" alt="عمل"
-              onError={(e) => {
-                const el = e.target as HTMLImageElement; el.style.display = 'none';
-                const fb = el.parentElement?.querySelector('.logo-fallback') as HTMLElement;
-                if (fb) fb.style.display = 'flex';
-              }}
-            />
-            <div className="logo-fallback absolute inset-0 hidden items-center justify-center">
-              <span className="text-white font-black text-lg">ع</span>
-            </div>
-          </div>
-        </div>
+        <BrandLogo3D
+          size="sm"
+          onPreload={() => preloadTab('about')}
+          onActivate={() => {
+            setActiveTab('about');
+            setSearchQuery('');
+            setShowNotifications(false);
+          }}
+        />
 
         {/* Mobile right: Theme + Bell + Avatar or Login */}
         <div className="flex items-center gap-2 shrink-0">

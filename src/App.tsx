@@ -149,7 +149,7 @@ function App() {
     const timer = setTimeout(() => {
       try { sessionStorage.setItem('prolink_boot_splash_done', '1'); } catch {}
       setBootSplashReady(true);
-    }, 920);
+    }, 1380);
     return () => clearTimeout(timer);
   }, [bootSplashReady]);
 
@@ -1629,11 +1629,12 @@ function App() {
 
               {activeTab === 'about' && (
                 <motion.div
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: 0.18, ease: 'easeOut' }}
-                  className="pb-safe-bottom px-1 md:px-0"
+                  initial={{ opacity: 0, scale: 0.93, rotateX: 8, y: 18 }}
+                  animate={{ opacity: 1, scale: 1, rotateX: 0, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.96 }}
+                  transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
+                  style={{ perspective: '1100px' }}
+                  className="pb-safe-bottom px-1 md:px-0 will-change-transform"
                 >
                   <Suspense fallback={<TabSkeleton />}>
                     <AboutPage 

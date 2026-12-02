@@ -238,7 +238,7 @@ export function PostTransmissionCard({
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ delay }}
-      className="bg-white dark:bg-[#0f172a] border border-slate-100 dark:border-slate-800 shadow-[0_10px_30px_rgba(0,0,0,0.04)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.3)] rounded-[2.5rem] overflow-hidden group mb-6 transition-all duration-500 hover:shadow-[0_40px_80px_rgba(10,102,194,0.12)] hover:-translate-y-1.5"
+      className="bg-white dark:bg-[#0f172a] border border-slate-100 dark:border-slate-800 shadow-[0_10px_30px_rgba(0,0,0,0.04)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.3)] rounded-[2.5rem] overflow-hidden group mb-6 transition-all duration-500 hover:shadow-[0_40px_80px_rgba(10,102,194,0.12)] hover:-translate-y-1.5 diwani-neon-card"
     >      {/* 🔁 Echo / Repost banner */}
       {(post as any).isEcho && (
         <div className="flex items-center gap-2 px-6 pt-4 pb-2 border-b border-slate-100 dark:border-slate-800">

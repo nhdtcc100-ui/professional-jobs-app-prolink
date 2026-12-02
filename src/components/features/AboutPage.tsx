@@ -25,6 +25,7 @@ import { telegramSupportService } from '../../lib/services/telegramSupportServic
 
 import { isUUID, sanitizeInput } from '../../lib/utils/sanitize';
 import { whatsappUrl } from '../../lib/utils/contact';
+import { BrandLogo3D } from '../common/BrandLogo3D';
 
 /* ─────────────────────────────────────────────────────────────
    Constants
@@ -351,32 +352,43 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onBack, appUser, initialTa
         <div className="relative p-[clamp(1.25rem,4vw,3rem)] rounded-[clamp(1.5rem,3.5vw,2.5rem)] bg-gradient-to-br from-blue-600 via-indigo-700 to-purple-800 overflow-hidden border-0 shadow-2xl">
           <div className="absolute -left-12 -bottom-12 w-64 h-64 bg-white/10 rounded-full blur-3xl pointer-events-none" />
           <div className="absolute right-1/4 -top-12 w-48 h-48 bg-blue-400/20 rounded-full blur-2xl pointer-events-none" />
-          <div className="relative z-10 space-y-[clamp(0.75rem,2vw,1rem)]">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/15 backdrop-blur-md border border-white/20 text-xs font-black text-white">
-                <Sparkles size={14} className="text-amber-300 animate-pulse" />
-                منصة عمل أولاً
+          <div className="relative z-10 flex flex-col sm:flex-row sm:items-center gap-5 sm:gap-7">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.55, rotateY: -90 }}
+              animate={{ opacity: 1, scale: 1, rotateY: 0 }}
+              transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+              className="shrink-0 self-center sm:self-auto"
+              style={{ perspective: '800px' }}
+            >
+              <BrandLogo3D size="hero" floating onGradientHero />
+            </motion.div>
+            <div className="flex-1 min-w-0 space-y-[clamp(0.75rem,2vw,1rem)]">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/15 backdrop-blur-md border border-white/20 text-xs font-black text-white">
+                  <Sparkles size={14} className="text-amber-300 animate-pulse" />
+                  منصة عمل أولاً
+                </div>
+                {onBack && (
+                  <button
+                    onClick={onBack}
+                    className="flex items-center gap-1.5 px-3 py-1.5 bg-white/10 hover:bg-white/20 rounded-xl text-xs font-black text-white transition-colors cursor-pointer"
+                  >
+                    <ArrowRight size={14} />
+                    العودة
+                  </button>
+                )}
               </div>
-              {onBack && (
-                <button
-                  onClick={onBack}
-                  className="flex items-center gap-1.5 px-3 py-1.5 bg-white/10 hover:bg-white/20 rounded-xl text-xs font-black text-white transition-colors"
-                >
-                  <ArrowRight size={14} />
-                  العودة
-                </button>
-              )}
-            </div>
-            <h1 className="text-[clamp(1.35rem,4.5vw,2.85rem)] font-black tracking-tight leading-tight text-white">
-              منصة عمل أولاً — التوظيف الذكي
-            </h1>
-            <p className="text-[clamp(0.8125rem,2.2vw,1rem)] font-medium text-blue-100/90 max-w-2xl leading-relaxed">
-              المنصة الذكية الأولى للربط المباشر بين أصحاب العمل والباحثين عن الفرص عبر تقنيات المطابقة الدقيقة وتجارب التواصل اللحظي.
-            </p>
-            <div className="pt-2 sm:pt-4 flex flex-wrap gap-3 sm:gap-4 text-[clamp(0.6875rem,1.9vw,0.8125rem)] font-bold text-blue-100">
-              <span className="flex items-center gap-1.5"><Globe2 size={15} /> تغطية شاملة للمحافظات</span>
-              <span className="flex items-center gap-1.5"><ShieldCheck size={15} /> توثيق الحسابات والأدوار</span>
-              <span className="flex items-center gap-1.5"><Zap size={15} /> بحث بالرادار الدائري</span>
+              <h1 className="text-[clamp(1.35rem,4.5vw,2.85rem)] font-black tracking-tight leading-tight text-white">
+                منصة عمل أولاً — التوظيف الذكي
+              </h1>
+              <p className="text-[clamp(0.8125rem,2.2vw,1rem)] font-medium text-blue-100/90 max-w-2xl leading-relaxed">
+                المنصة الذكية الأولى للربط المباشر بين أصحاب العمل والباحثين عن الفرص عبر تقنيات المطابقة الدقيقة وتجارب التواصل اللحظي.
+              </p>
+              <div className="pt-2 sm:pt-4 flex flex-wrap gap-3 sm:gap-4 text-[clamp(0.6875rem,1.9vw,0.8125rem)] font-bold text-blue-100">
+                <span className="flex items-center gap-1.5"><Globe2 size={15} /> تغطية شاملة للمحافظات</span>
+                <span className="flex items-center gap-1.5"><ShieldCheck size={15} /> توثيق الحسابات والأدوار</span>
+                <span className="flex items-center gap-1.5"><Zap size={15} /> بحث بالرادار الدائري</span>
+              </div>
             </div>
           </div>
         </div>

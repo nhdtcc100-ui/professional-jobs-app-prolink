@@ -686,7 +686,7 @@ button, a, input, select, textarea {
 }
 
 /* =============================================
-   Diwani Neon Watermark «عَمَل» — Calligraphy + Cyan Neon Glow
+   3D «عمل» Watermark — Extruded Calligraphy + Natural Cast Shadow
    ============================================= */
 
 .metal-watermark,
@@ -696,62 +696,65 @@ button, a, input, select, textarea {
 
 .metal-watermark::before,
 .diwani-neon-card::before {
-  content: 'عَمَل';
+  content: '';
   position: absolute;
-  bottom: -15px;
-  left: -10px;
-  font-family: 'Aref Ruqaa', 'Amiri', 'Scheherazade New', cursive, sans-serif;
-  font-size: 5.5rem;
-  font-weight: 900;
-  line-height: 1;
+  bottom: -10px;
+  left: -8px;
+  width: 175px;
+  height: 142px;
+  background-image: url('./assets/amal-watermark.png');
+  background-size: contain;
+  background-repeat: no-repeat;
+  background-position: bottom left;
   pointer-events: none;
   user-select: none;
   z-index: 0;
-
-  /* Light mode: subtle cyan tint */
-  color: transparent;
-  background: linear-gradient(
-    135deg,
-    rgba(14, 165, 233, 0.18) 0%,
-    rgba(2, 132, 199, 0.07) 100%
-  );
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-stroke: 1px rgba(14, 165, 233, 0.30);
-  filter: drop-shadow(0 0 8px rgba(14, 165, 233, 0.22));
-
-  transform: rotate(-6deg);
-  transition: filter 0.5s cubic-bezier(0.16, 1, 0.3, 1),
-              transform 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+  opacity: 0.24;
+  filter:
+    drop-shadow(0 8px 14px rgba(15, 23, 42, 0.28))
+    drop-shadow(0 2px 5px rgba(10, 102, 194, 0.14));
+  transform: rotate(-4deg);
+  transition: opacity 0.45s cubic-bezier(0.16, 1, 0.3, 1),
+              filter 0.45s cubic-bezier(0.16, 1, 0.3, 1),
+              transform 0.45s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .dark .metal-watermark::before,
 .dark .diwani-neon-card::before {
-  background: linear-gradient(
-    135deg,
-    rgba(0, 242, 254, 0.28) 0%,
-    rgba(10, 102, 194, 0.10) 100%
-  );
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-stroke: 1.2px rgba(0, 242, 254, 0.50);
+  opacity: 0.30;
   filter:
-    drop-shadow(0 0 10px rgba(0, 242, 254, 0.45))
-    drop-shadow(0 0 24px rgba(10, 102, 194, 0.28));
+    brightness(1.18)
+    contrast(1.06)
+    drop-shadow(0 10px 18px rgba(0, 0, 0, 0.90))
+    drop-shadow(0 0 12px rgba(59, 130, 246, 0.26));
+}
+
+.khaki .metal-watermark::before,
+.khaki .diwani-neon-card::before {
+  opacity: 0.22;
+  filter:
+    saturate(0.88)
+    drop-shadow(0 8px 14px rgba(58, 56, 38, 0.30));
 }
 
 .metal-watermark:hover::before,
 .diwani-neon-card:hover::before {
-  filter: drop-shadow(0 0 16px rgba(0, 242, 254, 0.60));
-  transform: rotate(-6deg) scale(1.05);
+  opacity: 0.34;
+  filter:
+    drop-shadow(0 12px 20px rgba(15, 23, 42, 0.34))
+    drop-shadow(0 4px 8px rgba(10, 102, 194, 0.22));
+  transform: rotate(-4deg) scale(1.05);
 }
 
 .dark .metal-watermark:hover::before,
 .dark .diwani-neon-card:hover::before {
+  opacity: 0.42;
   filter:
-    drop-shadow(0 0 20px rgba(0, 242, 254, 0.70))
-    drop-shadow(0 0 36px rgba(10, 102, 194, 0.40));
-  transform: rotate(-6deg) scale(1.05);
+    brightness(1.24)
+    contrast(1.08)
+    drop-shadow(0 14px 24px rgba(0, 0, 0, 0.95))
+    drop-shadow(0 0 16px rgba(59, 130, 246, 0.36));
+  transform: rotate(-4deg) scale(1.05);
 }
 
 /* Ensure card children stay above watermark */
