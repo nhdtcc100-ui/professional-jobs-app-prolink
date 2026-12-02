@@ -29,11 +29,11 @@ interface MobileNavProps {
 }
 
 const NAV_ITEMS = [
-  { id: 'home',     icon: Home,          label: 'الرئيسية' },
-  { id: 'jobs',     icon: Briefcase,     label: 'الوظائف'  },
-  { id: 'news',     icon: Globe,         label: 'الأخبار'  },
-  { id: 'messages', icon: MessageSquare, label: 'الرسائل'  },
-  { id: 'more',     icon: MoreHorizontal,label: 'المزيد'   },
+  { id: 'home', icon: Home, label: 'الرئيسية' },
+  { id: 'jobs', icon: Briefcase, label: 'الوظائف' },
+  { id: 'news', icon: Globe, label: 'الأخبار' },
+  { id: 'messages', icon: MessageSquare, label: 'الرسائل' },
+  { id: 'more', icon: MoreHorizontal, label: 'المزيد' },
 ];
 
 // ── Glassy Sidebar V5 Variants ─────────────────────────────────────────────
@@ -99,7 +99,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
         try {
           const raw = localStorage.getItem(`prolink_seen_apps_${appUser.id}`);
           if (raw) seenSet = new Set(JSON.parse(raw));
-        } catch (_) {}
+        } catch (_) { }
 
         const { data } = await (supabase.from('job_applications') as any)
           .select('id')
@@ -111,7 +111,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
         } else {
           setApplicantsCount(0);
         }
-      } catch (_) {}
+      } catch (_) { }
     };
     fetchUnseen();
 
@@ -277,7 +277,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
     if (toggleTheme) {
       const nextLabel = theme === 'light' ? 'الوضع الليلي 🌙'
         : theme === 'dark' ? (canUseKhakiTheme ? 'الثيم الكاكي 🎨' : 'الوضع الفاتح ☀️')
-        : 'الوضع الفاتح ☀️';
+          : 'الوضع الفاتح ☀️';
       const NextIcon = theme === 'light' ? Moon : theme === 'dark' ? (canUseKhakiTheme ? Palette : Sun) : Sun;
       list.push({
         id: 'theme',
@@ -319,188 +319,188 @@ export const MobileNav: React.FC<MobileNavProps> = ({
           Minimal Luxury Dock (10) — Compact Neumorphic Capsule & Floating Bubble
           ══════════════════════════════════════════════════════════════════════ */}
       {navStyle === 'dock' && (
-      <div
-        className="md:hidden fixed bottom-0 left-0 right-0 z-[130] flex justify-center items-center pointer-events-none"
-        style={{
-          paddingBottom: 'calc(max(env(safe-area-inset-bottom, 0px), 0.75rem) + 0.35rem)',
-          paddingLeft: '0.85rem',
-          paddingRight: '0.85rem',
-          background: 'transparent',
-        }}
-      >
-        {/* Compact Centered Soft Neumorphic Dock Container (عرض فاخر كبسولة أنيقة ومتناسقة بدون أي احتكاك) */}
-        <nav
-          className="relative flex items-center justify-between rounded-[38px] px-2.5 py-1.5 transition-all duration-300 pointer-events-auto"
+        <div
+          className="md:hidden fixed bottom-0 left-0 right-0 z-[130] flex justify-center items-center pointer-events-none"
           style={{
-            width: '100%',
-            maxWidth: '350px', // عرض متناسق ومريح للبار يمنع أي احتكاك مع الحواف
-            height: '4.35rem',
-            background: 'linear-gradient(145deg, #ffffff 0%, #f6f8fb 100%)',
-            boxShadow:
-              '0 14px 35px rgba(160, 175, 200, 0.35), -5px -5px 15px rgba(255, 255, 255, 0.95), inset 1px 1px 2px rgba(255, 255, 255, 1)',
-            border: '1.5px solid rgba(255, 255, 255, 0.9)',
+            paddingBottom: 'calc(max(env(safe-area-inset-bottom, 0px), 0.75rem) + 0.35rem)',
+            paddingLeft: '0.85rem',
+            paddingRight: '0.85rem',
+            background: 'transparent',
           }}
-          aria-label="شريط التنقل الرئيسي"
         >
-          {/* Dark Mode Neumorphic Container Overlay */}
-          <div
-            className="absolute inset-0 rounded-[38px] dark:opacity-100 opacity-0 pointer-events-none transition-opacity duration-300"
+          {/* Compact Centered Soft Neumorphic Dock Container (عرض فاخر كبسولة أنيقة ومتناسقة بدون أي احتكاك) */}
+          <nav
+            className="relative flex items-center justify-between rounded-[38px] px-2.5 py-1.5 transition-all duration-300 pointer-events-auto"
             style={{
-              background: 'linear-gradient(145deg, #131d31 0%, #0a0f1d 100%)',
+              width: '100%',
+              maxWidth: '350px', // عرض متناسق ومريح للبار يمنع أي احتكاك مع الحواف
+              height: '4.35rem',
+              background: 'linear-gradient(145deg, #ffffff 0%, #f6f8fb 100%)',
               boxShadow:
-                '0 18px 42px rgba(0, 0, 0, 0.65), -4px -4px 16px rgba(30, 41, 59, 0.3), inset 1px 1px 1px rgba(255, 255, 255, 0.08)',
-              border: '1.5px solid rgba(255, 255, 255, 0.08)',
+                '0 14px 35px rgba(160, 175, 200, 0.35), -5px -5px 15px rgba(255, 255, 255, 0.95), inset 1px 1px 2px rgba(255, 255, 255, 1)',
+              border: '1.5px solid rgba(255, 255, 255, 0.9)',
             }}
-          />
+            aria-label="شريط التنقل الرئيسي"
+          >
+            {/* Dark Mode Neumorphic Container Overlay */}
+            <div
+              className="absolute inset-0 rounded-[38px] dark:opacity-100 opacity-0 pointer-events-none transition-opacity duration-300"
+              style={{
+                background: 'linear-gradient(145deg, #131d31 0%, #0a0f1d 100%)',
+                boxShadow:
+                  '0 18px 42px rgba(0, 0, 0, 0.65), -4px -4px 16px rgba(30, 41, 59, 0.3), inset 1px 1px 1px rgba(255, 255, 255, 0.08)',
+                border: '1.5px solid rgba(255, 255, 255, 0.08)',
+              }}
+            />
 
-          {/* Top subtle highlight reflection line */}
-          <div
-            className="absolute top-0 left-8 right-8 h-px rounded-full pointer-events-none"
-            style={{ background: 'linear-gradient(90deg, transparent, rgba(255,255,255,0.9), transparent)' }}
-          />
+            {/* Top subtle highlight reflection line */}
+            <div
+              className="absolute top-0 left-8 right-8 h-px rounded-full pointer-events-none"
+              style={{ background: 'linear-gradient(90deg, transparent, rgba(255,255,255,0.9), transparent)' }}
+            />
 
-          {visibleNavItems.map((item) => {
-            const Icon = item.icon;
-            const isActive = activeNavId === item.id || (item.id === 'more' && showMobileMenu);
-            const isMessages = item.id === 'messages';
-            const isJobs = item.id === 'jobs';
-            const badge = isMessages 
-              ? unreadMessagesCount 
-              : isJobs && isJobPoster(appUser) && applicantsCount > 0 
-                ? applicantsCount 
-                : 0;
+            {visibleNavItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeNavId === item.id || (item.id === 'more' && showMobileMenu);
+              const isMessages = item.id === 'messages';
+              const isJobs = item.id === 'jobs';
+              const badge = isMessages
+                ? unreadMessagesCount
+                : isJobs && isJobPoster(appUser) && applicantsCount > 0
+                  ? applicantsCount
+                  : 0;
 
-            return (
-              <motion.button
-                key={item.id}
-                data-dock-btn=""
-                type="button"
-                whileTap={{ scale: 0.92 }}
-                onPointerDown={() => {
-                  if (item.id === 'more') {
-                    preloadTab('network');
-                    preloadTab('services');
-                    preloadTab('about');
-                  } else {
-                    preloadTab(item.id);
-                  }
-                  safeVibrate(8);
-                }}
-                onMouseEnter={() => {
-                  if (item.id === 'more') {
-                    preloadTab('network');
-                    preloadTab('services');
-                    preloadTab('about');
-                  } else {
-                    preloadTab(item.id);
-                  }
-                }}
-                onClick={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  safeVibrate(8);
-                  if (item.id === 'more') {
-                    setShowMobileMenu(!showMobileMenu);
-                  } else {
-                    // ⚡ Urgent update — no startTransition so the tab switches
-                    // immediately even if a lazy chunk or Keep-Alive render is pending
-                    setSelectedProfile(null);
-                    setActiveTab(item.id);
-                    setShowMobileMenu(false);
-                    setShowNotifications?.(false);
-                  }
-                }}
-                className="relative flex flex-col items-center justify-center flex-1 h-13 select-none cursor-pointer focus:outline-none bg-transparent border-0 p-0"
-                style={{ zIndex: 2 }}
-                aria-label={item.label}
-              >
-                {/* ── Active State: Compact Elevated Floating Glossy Gradient Bubble ── */}
-                {isActive ? (
-                  <motion.div
-                    layoutId="minimal-luxury-active-bubble"
-                    className="relative flex flex-col items-center justify-center"
-                    // انتقال أفقي سلس وأبطأ — بدون قفز عمودي
-                    transition={{
-                      type: 'spring',
-                      stiffness: 220,
-                      damping: 28,
-                      mass: 1.1,
-                    }}
-                  >
-                    {/* Glowing warm halo underneath */}
-                    <div
-                      className="absolute -top-2 w-9 h-9 rounded-full pointer-events-none blur-md opacity-50"
-                      style={{
-                        background: 'radial-gradient(circle, #f43f5e 0%, #ff5722 60%, transparent 80%)',
-                      }}
-                    />
-
-                    {/* The Glossy Gradient Elevated Bubble Button (بحجم مصغر ومتناسق بدون أي احتكاك) */}
-                    <div
-                      className="relative w-9.5 h-9.5 rounded-[16px] flex items-center justify-center -translate-y-1 transition-transform duration-300 shadow-lg"
-                      style={{
-                        background: 'linear-gradient(135deg, #ff5722 0%, #f43f5e 55%, #e11d48 100%)',
-                        boxShadow:
-                          '0 8px 18px -2px rgba(244, 63, 94, 0.5), 0 3px 8px rgba(255, 87, 34, 0.3), inset 0 1.5px 1.5px rgba(255, 255, 255, 0.8), inset 0 -1.5px 2px rgba(0, 0, 0, 0.25)',
-                        border: '1px solid rgba(255, 255, 255, 0.55)',
+              return (
+                <motion.button
+                  key={item.id}
+                  data-dock-btn=""
+                  type="button"
+                  whileTap={{ scale: 0.92 }}
+                  onPointerDown={() => {
+                    if (item.id === 'more') {
+                      preloadTab('network');
+                      preloadTab('services');
+                      preloadTab('about');
+                    } else {
+                      preloadTab(item.id);
+                    }
+                    safeVibrate(8);
+                  }}
+                  onMouseEnter={() => {
+                    if (item.id === 'more') {
+                      preloadTab('network');
+                      preloadTab('services');
+                      preloadTab('about');
+                    } else {
+                      preloadTab(item.id);
+                    }
+                  }}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    safeVibrate(8);
+                    if (item.id === 'more') {
+                      setShowMobileMenu(!showMobileMenu);
+                    } else {
+                      // ⚡ Urgent update — no startTransition so the tab switches
+                      // immediately even if a lazy chunk or Keep-Alive render is pending
+                      setSelectedProfile(null);
+                      setActiveTab(item.id);
+                      setShowMobileMenu(false);
+                      setShowNotifications?.(false);
+                    }
+                  }}
+                  className="relative flex flex-col items-center justify-center flex-1 h-13 select-none cursor-pointer focus:outline-none bg-transparent border-0 p-0"
+                  style={{ zIndex: 2 }}
+                  aria-label={item.label}
+                >
+                  {/* ── Active State: Compact Elevated Floating Glossy Gradient Bubble ── */}
+                  {isActive ? (
+                    <motion.div
+                      layoutId="minimal-luxury-active-bubble"
+                      className="relative flex flex-col items-center justify-center"
+                      // انتقال أفقي سلس وأبطأ — بدون قفز عمودي
+                      transition={{
+                        type: 'spring',
+                        stiffness: 220,
+                        damping: 28,
+                        mass: 1.1,
                       }}
                     >
-                      {/* Top curved gloss sheen reflection */}
+                      {/* Glowing warm halo underneath */}
                       <div
-                        className="absolute top-0.5 left-2 right-2 h-2 rounded-full pointer-events-none"
+                        className="absolute -top-2 w-9 h-9 rounded-full pointer-events-none blur-md opacity-50"
                         style={{
-                          background: 'linear-gradient(180deg, rgba(255,255,255,0.8) 0%, rgba(255,255,255,0) 100%)',
+                          background: 'radial-gradient(circle, #f43f5e 0%, #ff5722 60%, transparent 80%)',
                         }}
                       />
 
-                      <Icon
-                        size={17}
-                        strokeWidth={2.4}
-                        className="text-white relative z-10 filter drop-shadow-[0_1px_2px_rgba(0,0,0,0.3)]"
-                      />
+                      {/* The Glossy Gradient Elevated Bubble Button (بحجم مصغر ومتناسق بدون أي احتكاك) */}
+                      <div
+                        className="relative w-9.5 h-9.5 rounded-[16px] flex items-center justify-center -translate-y-1 transition-transform duration-300 shadow-lg"
+                        style={{
+                          background: 'linear-gradient(135deg, #ff5722 0%, #f43f5e 55%, #e11d48 100%)',
+                          boxShadow:
+                            '0 8px 18px -2px rgba(244, 63, 94, 0.5), 0 3px 8px rgba(255, 87, 34, 0.3), inset 0 1.5px 1.5px rgba(255, 255, 255, 0.8), inset 0 -1.5px 2px rgba(0, 0, 0, 0.25)',
+                          border: '1px solid rgba(255, 255, 255, 0.55)',
+                        }}
+                      >
+                        {/* Top curved gloss sheen reflection */}
+                        <div
+                          className="absolute top-0.5 left-2 right-2 h-2 rounded-full pointer-events-none"
+                          style={{
+                            background: 'linear-gradient(180deg, rgba(255,255,255,0.8) 0%, rgba(255,255,255,0) 100%)',
+                          }}
+                        />
 
-                      {/* Notification Badge on Floating Bubble */}
-                      {badge > 0 && (
-                        <span
-                          className="absolute -top-1 -right-1 min-w-[15px] h-3.5 px-0.5 flex items-center justify-center rounded-full text-[7.5px] font-black text-white bg-slate-900 border border-white shadow-md z-20"
-                        >
-                          {badge > 9 ? '9+' : badge}
-                        </span>
-                      )}
-                    </div>
+                        <Icon
+                          size={17}
+                          strokeWidth={2.4}
+                          className="text-white relative z-10 filter drop-shadow-[0_1px_2px_rgba(0,0,0,0.3)]"
+                        />
 
-                    {/* Active Label — Bold warm rose/orange */}
-                    <span className="text-[9.5px] font-black text-[#f43f5e] dark:text-[#fb7185] -mt-0.5 tracking-tight leading-none">
-                      {item.label}
-                    </span>
-                  </motion.div>
-                ) : (
-                  /* ── Inactive State: Clean, NO white card behind icon, sleek minimalist icon ── */
-                  <div className="flex flex-col items-center justify-center py-0.5 transition-all duration-300 group-hover:scale-105 active:scale-95 bg-transparent">
-                    <div className="relative p-0.5">
-                      <Icon
-                        size={17}
-                        strokeWidth={1.8}
-                        className="text-slate-400 dark:text-slate-500 transition-colors group-hover:text-slate-600 dark:group-hover:text-slate-300"
-                      />
-                      {badge > 0 && (
-                        <span
-                          className="absolute -top-1 -right-1 min-w-[14px] h-3 px-0.5 flex items-center justify-center rounded-full text-[7.5px] font-black text-white bg-red-500 border border-white dark:border-slate-800 shadow-sm"
-                        >
-                          {badge > 9 ? '9+' : badge}
-                        </span>
-                      )}
+                        {/* Notification Badge on Floating Bubble */}
+                        {badge > 0 && (
+                          <span
+                            className="absolute -top-1 -right-1 min-w-[15px] h-3.5 px-0.5 flex items-center justify-center rounded-full text-[7.5px] font-black text-white bg-slate-900 border border-white shadow-md z-20"
+                          >
+                            {badge > 9 ? '9+' : badge}
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Active Label — Bold warm rose/orange */}
+                      <span className="text-[9.5px] font-black text-[#f43f5e] dark:text-[#fb7185] -mt-0.5 tracking-tight leading-none">
+                        {item.label}
+                      </span>
+                    </motion.div>
+                  ) : (
+                    /* ── Inactive State: Clean, NO white card behind icon, sleek minimalist icon ── */
+                    <div className="flex flex-col items-center justify-center py-0.5 transition-all duration-300 group-hover:scale-105 active:scale-95 bg-transparent">
+                      <div className="relative p-0.5">
+                        <Icon
+                          size={17}
+                          strokeWidth={1.8}
+                          className="text-slate-400 dark:text-slate-500 transition-colors group-hover:text-slate-600 dark:group-hover:text-slate-300"
+                        />
+                        {badge > 0 && (
+                          <span
+                            className="absolute -top-1 -right-1 min-w-[14px] h-3 px-0.5 flex items-center justify-center rounded-full text-[7.5px] font-black text-white bg-red-500 border border-white dark:border-slate-800 shadow-sm"
+                          >
+                            {badge > 9 ? '9+' : badge}
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-[8.5px] font-bold text-slate-400 dark:text-slate-500 mt-0.5 tracking-tight">
+                        {item.label}
+                      </span>
                     </div>
-                    <span className="text-[8.5px] font-bold text-slate-400 dark:text-slate-500 mt-0.5 tracking-tight">
-                      {item.label}
-                    </span>
-                  </div>
-                )}
-              </motion.button>
-            );
-          })}
-        </nav>
-      </div>
+                  )}
+                </motion.button>
+              );
+            })}
+          </nav>
+        </div>
       )}
 
       {/* ══════════════════════════════════════════════════════════════════════
@@ -735,10 +735,10 @@ export const MobileNav: React.FC<MobileNavProps> = ({
                   const isCrowdedSidebar = Boolean(appUser?.isAdmin) || drawerItems.length >= 10;
                   const sidebarLogoSize =
                     drawerItems.length <= 5 ? 'xl' :
-                    drawerItems.length <= 7 ? 'hero' : 'md';
+                      drawerItems.length <= 7 ? 'hero' : 'md';
                   const stagePaddingClass =
                     drawerItems.length <= 5 ? 'min-h-[144px] py-4' :
-                    drawerItems.length <= 7 ? 'min-h-[116px] py-3' : 'min-h-[76px] py-2';
+                      drawerItems.length <= 7 ? 'min-h-[116px] py-3' : 'min-h-[76px] py-2';
 
                   return (
                     <div className="relative z-10 flex-1 overflow-y-auto p-3 flex flex-col no-scrollbar">

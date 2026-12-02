@@ -349,47 +349,51 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onBack, appUser, initialTa
           </p>
         </div>
       ) : (
-        <div className="relative p-[clamp(1.25rem,4vw,3rem)] rounded-[clamp(1.5rem,3.5vw,2.5rem)] bg-white dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-800 overflow-hidden shadow-[0_18px_48px_rgba(10,102,194,0.12)] dark:shadow-[0_20px_56px_rgba(0,0,0,0.65)] diwani-neon-card transition-colors">
+        <div className="relative p-4 sm:p-6 md:p-7 rounded-[1.75rem] bg-white dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-800 overflow-hidden shadow-[0_14px_38px_rgba(10,102,194,0.1)] dark:shadow-[0_16px_44px_rgba(0,0,0,0.6)] diwani-neon-card diwani-neon-card--compact transition-colors">
           <div className="absolute inset-0 bg-gradient-to-br from-blue-50/75 via-transparent to-sky-50/50 dark:from-[#0a66c2]/15 dark:via-transparent dark:to-sky-500/10 pointer-events-none" />
-          <div className="absolute -left-12 -bottom-12 w-64 h-64 bg-blue-500/10 dark:bg-sky-400/10 rounded-full blur-3xl pointer-events-none" />
-          <div className="absolute right-1/4 -top-12 w-48 h-48 bg-sky-400/10 dark:bg-blue-500/15 rounded-full blur-2xl pointer-events-none" />
-          <div className="relative z-10 flex flex-col sm:flex-row sm:items-center gap-5 sm:gap-7">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.55, rotateY: -90 }}
-              animate={{ opacity: 1, scale: 1, rotateY: 0 }}
-              transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-              className="shrink-0 self-center sm:self-auto"
-              style={{ perspective: '800px' }}
-            >
-              <BrandLogo3D size="hero" floating />
-            </motion.div>
-            <div className="flex-1 min-w-0 space-y-[clamp(0.75rem,2vw,1rem)]">
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-blue-50 dark:bg-blue-950/60 border border-blue-200/80 dark:border-blue-800/60 text-xs font-black text-[#0a66c2] dark:text-sky-300 shadow-xs">
-                  <Sparkles size={14} className="text-[#0a66c2] dark:text-sky-400 animate-pulse" />
-                  عمل
+          <div className="absolute -left-10 -bottom-10 w-44 h-44 bg-blue-500/10 dark:bg-sky-400/10 rounded-full blur-2xl pointer-events-none" />
+          <div className="relative z-10 space-y-3">
+            <div className="flex items-center gap-3.5 sm:gap-5">
+              <motion.div
+                initial={{ opacity: 0, scale: 0.55, rotateY: -90 }}
+                animate={{ opacity: 1, scale: 1, rotateY: 0 }}
+                transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+                className="shrink-0"
+                style={{ perspective: '800px' }}
+              >
+                <BrandLogo3D size="lg" floating className="!w-14 !h-14 sm:!w-20 sm:!h-20" />
+              </motion.div>
+
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/60 border border-blue-200/80 dark:border-blue-800/60 text-[11px] font-black text-[#0a66c2] dark:text-sky-300 shadow-xs">
+                    <Sparkles size={12} className="text-[#0a66c2] dark:text-sky-400 animate-pulse" />
+                    عمل
+                  </div>
+                  {onBack && (
+                    <button
+                      onClick={onBack}
+                      className="flex items-center gap-1 px-2.5 py-1 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200/70 dark:border-slate-700 rounded-xl text-[11px] font-black text-slate-700 dark:text-slate-200 transition-colors cursor-pointer shrink-0"
+                    >
+                      <ArrowRight size={13} />
+                      العودة
+                    </button>
+                  )}
                 </div>
-                {onBack && (
-                  <button
-                    onClick={onBack}
-                    className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200/70 dark:border-slate-700 rounded-xl text-xs font-black text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
-                  >
-                    <ArrowRight size={14} />
-                    العودة
-                  </button>
-                )}
+                <h1 className="text-lg sm:text-2xl md:text-3xl font-black tracking-tight leading-snug text-slate-900 dark:text-white truncate">
+                  عمل — التوظيف الذكي
+                </h1>
               </div>
-              <h1 className="text-[clamp(1.35rem,4.5vw,2.85rem)] font-black tracking-tight leading-tight text-slate-900 dark:text-white">
-                عمل — التوظيف الذكي
-              </h1>
-              <p className="text-[clamp(0.8125rem,2.2vw,1rem)] font-medium text-slate-600 dark:text-slate-300 max-w-2xl leading-relaxed">
-                الشبكة المهنية الذكية للربط المباشر بين أصحاب العمل والباحثين عن الفرص عبر تقنيات المطابقة الدقيقة وتجارب التواصل اللحظي.
-              </p>
-              <div className="pt-2 sm:pt-4 flex flex-wrap gap-2.5 sm:gap-3 text-[clamp(0.6875rem,1.9vw,0.8125rem)] font-bold text-slate-700 dark:text-slate-200">
-                <span className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-blue-50/70 dark:bg-slate-800/80 border border-blue-100 dark:border-slate-700/70"><Globe2 size={15} className="text-[#0a66c2] dark:text-sky-400" /> تغطية شاملة للمحافظات</span>
-                <span className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-blue-50/70 dark:bg-slate-800/80 border border-blue-100 dark:border-slate-700/70"><ShieldCheck size={15} className="text-[#0a66c2] dark:text-sky-400" /> توثيق الحسابات والأدوار</span>
-                <span className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-blue-50/70 dark:bg-slate-800/80 border border-blue-100 dark:border-slate-700/70"><Zap size={15} className="text-[#0a66c2] dark:text-sky-400" /> بحث بالرادار الدائري</span>
-              </div>
+            </div>
+
+            <p className="text-xs sm:text-sm font-medium text-slate-600 dark:text-slate-300 max-w-2xl leading-relaxed">
+              الشبكة المهنية الذكية للربط المباشر بين أصحاب العمل والباحثين عن الفرص عبر تقنيات المطابقة الدقيقة وتجارب التواصل اللحظي.
+            </p>
+
+            <div className="flex flex-wrap gap-1.5 sm:gap-2 text-[10.5px] sm:text-xs font-bold text-slate-700 dark:text-slate-200">
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-50/75 dark:bg-slate-800/80 border border-blue-100 dark:border-slate-700/70"><Globe2 size={13} className="text-[#0a66c2] dark:text-sky-400" /> تغطية شاملة</span>
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-50/75 dark:bg-slate-800/80 border border-blue-100 dark:border-slate-700/70"><ShieldCheck size={13} className="text-[#0a66c2] dark:text-sky-400" /> توثيق الحسابات</span>
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-50/75 dark:bg-slate-800/80 border border-blue-100 dark:border-slate-700/70"><Zap size={13} className="text-[#0a66c2] dark:text-sky-400" /> بحث بالرادار</span>
             </div>
           </div>
         </div>
