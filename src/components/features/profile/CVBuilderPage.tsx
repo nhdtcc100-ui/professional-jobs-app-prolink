@@ -506,7 +506,7 @@ export const CVBuilderPage: React.FC<CVBuilderPageProps> = ({
       </header>
 
       {/* ── Main Workspace: Split View on Desktop ── */}
-      <main className="max-w-7xl mx-auto w-full p-3 sm:p-6 pb-44 md:pb-8 flex-1 grid grid-cols-1 lg:grid-cols-12 gap-6 print:block print:p-0 print:m-0 print:max-w-none">
+      <main className="max-w-7xl mx-auto w-full p-3 sm:p-6 pb-32 md:pb-8 flex-1 grid grid-cols-1 lg:grid-cols-12 gap-6 print:block print:p-0 print:m-0 print:max-w-none">
         {/* ── Left / Editor Column (Hidden on mobile if preview tab is active) ── */}
         <div className={`lg:col-span-6 space-y-5 print:hidden cv-editor-column ${activeView === 'preview' ? 'hidden lg:block' : 'block'}`}>
           {/* Card: Personal Info */}
@@ -1085,21 +1085,6 @@ export const CVBuilderPage: React.FC<CVBuilderPageProps> = ({
           </div>
         </div>
       </main>
-
-      {/* Floating Save Button on Mobile Editor View — elevated above MobileNav */}
-      {activeView === 'editor' && (
-        <div className="md:hidden fixed bottom-[calc(5.85rem+env(safe-area-inset-bottom,0px))] left-4 right-4 z-[125] print:hidden pointer-events-auto">
-          <button
-            type="button"
-            onClick={handleExportToAllJobs}
-            disabled={isSaving}
-            className="w-full py-3 px-4 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-black text-xs flex items-center justify-center gap-2 shadow-xl shadow-blue-600/30 active:scale-95 transition-all cursor-pointer disabled:opacity-50 border border-blue-400/30 backdrop-blur-md"
-          >
-            {isSaving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
-            <span>{isSaving ? 'جاري الحفظ...' : '💾 حفظ التعديلات الآن'}</span>
-          </button>
-        </div>
-      )}
     </div>
   );
 };
