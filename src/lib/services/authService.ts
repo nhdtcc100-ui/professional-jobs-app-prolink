@@ -43,23 +43,129 @@ export interface SignupProfileMeta {
   email?: string;
 }
 
+const PUBLIC_GITHUB_PAGES_URL = 'https://nhdtcc100-ui.github.io/professional-jobs-app-prolink/';
+const NATIVE_AUTH_CALLBACK_URL = 'com.prolink.app://auth-callback';
+
+function isNativeCapacitorApp(): boolean {
+  try {
+    const cap = (window as any)?.Capacitor;
+    return Boolean(cap?.isNativePlatform?.());
+  } catch {
+    return false;
+  }
+}
+
+export function getWebAuthRedirectUrl(): string {
+  if (typeof window === 'undefined') return PUBLIC_GITHUB_PAGES_URL;
+  const origin = window.location.origin || '';
+  if (
+    isNativeCapacitorApp() ||
+    origin.startsWith('capacitor://') ||
+    origin.startsWith('ionic://') ||
+    origin.startsWith('file://')
+  ) {
+    return PUBLIC_GITHUB_PAGES_URL;
+  }
+  try {
+    const base = (import.meta as any).env?.BASE_URL || '/';
+    const normalizedBase = base.startsWith('/') ? base : `/${base}`;
+    return new URL(normalizedBase, origin).toString();
+  } catch {
+    return origin || PUBLIC_GITHUB_PAGES_URL;
+  }
+}
+
 export const authService = {
   // ── Google OAuth ────────────────────────────────────────────────────────────
   async googleLogin() {
-    // ✅ redirectTo يجب أن يكون window.location.origin حتى تعود Supabase للتطبيق بعد المصادقة
-    // يجب أن يكون هذا الرابط مسجلاً في:
-    // 1. Google Cloud Console → Authorized redirect URIs: https://ubeqmsyyyojojmswmidq.supabase.co/auth/v1/callback
-    // 2. Supabase Dashboard → Auth → URL Configuration → Site URL: http://localhost:3000
+    const isNative = isNativeCapacitorApp();
+    // على الويب (GitHub Pages): نمرر المسار الكامل /professional-jobs-app-prolink/ بدل أصل النطاق فقط
+    // داخل تطبيق الهاتف (Capacitor): نفتح Chrome Custom Tab مع Deep Link للعودة مباشرة إلى التطبيق
+    // ملاحظة مهمة في Supabase Dashboard -> Auth -> URL Configuration:
+    // يجب تعيين Site URL إلى https://nhdtcc100-ui.github.io/professional-jobs-app-prolink/
+    // وإضافة الروابط المسموحة في Redirect URLs حتى لا يعود المتصفح إلى localhost
+    if (isNative) {
+      const result = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: NATIVE_AUTH_CALLBACK_URL,
+          skipBrowserRedirect: true,
+          queryParams: {
+            access_type: 'offline',
+            prompt: 'select_account',
+          }
+        }
+      });
+      if (result.error) return result;
+      const oauthUrl = result.data?.url;
+      if (oauthUrl) {
+        try {
+          const { Browser } = await import('@capacitor/browser');
+          await Browser.open({ url: oauthUrl, windowName: '_self' });
+        } catch {
+          window.location.assign(oauthUrl);
+        }
+      }
+      return result;
+    }
+
     return supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {
-        redirectTo: window.location.origin,
+        redirectTo: getWebAuthRedirectUrl(),
         queryParams: {
           access_type: 'offline',
-          prompt: 'select_account',  // دائماً اطلب من المستخدم اختيار الحساب
+          prompt: 'select_account', // دائماً اطلب من المستخدم اختيار الحساب
         }
       }
     });
+  },
+
+  async handleOAuthCallbackUrl(rawUrl: string): Promise<boolean> {
+    if (!rawUrl) return false;
+    const isAuthDeepLink =
+      rawUrl.startsWith(NATIVE_AUTH_CALLBACK_URL) ||
+      rawUrl.includes('access_token=') ||
+      rawUrl.includes('code=');
+    if (!isAuthDeepLink) return false;
+
+    try {
+      const hashIdx = rawUrl.indexOf('#');
+      const queryIdx = rawUrl.indexOf('?');
+      const hashStr = hashIdx !== -1 ? rawUrl.slice(hashIdx + 1) : '';
+      const queryEnd = hashIdx !== -1 && hashIdx > queryIdx ? hashIdx : rawUrl.length;
+      const queryStr = queryIdx !== -1 ? rawUrl.slice(queryIdx + 1, queryEnd) : '';
+
+      const hashParams = new URLSearchParams(hashStr);
+      const queryParams = new URLSearchParams(queryStr);
+
+      const code = queryParams.get('code');
+      const accessToken = hashParams.get('access_token') || queryParams.get('access_token');
+      const refreshToken = hashParams.get('refresh_token') || queryParams.get('refresh_token');
+
+      let handled = false;
+      if (code) {
+        const { error } = await supabase.auth.exchangeCodeForSession(code);
+        if (!error) handled = true;
+      } else if (accessToken && refreshToken) {
+        const { error } = await supabase.auth.setSession({
+          access_token: accessToken,
+          refresh_token: refreshToken,
+        });
+        if (!error) handled = true;
+      }
+
+      if (isNativeCapacitorApp()) {
+        try {
+          const { Browser } = await import('@capacitor/browser');
+          await Browser.close();
+        } catch (_) {}
+      }
+      return handled;
+    } catch (err) {
+      console.warn('[authService.handleOAuthCallbackUrl] Error:', (err as Error).message);
+      return false;
+    }
   },
 
   // ── Email Login (with Rate Limiting) ────────────────────────────────────────
@@ -156,7 +262,7 @@ export const authService = {
           location: cleanLocation,
           avatar_url: null,
         },
-        emailRedirectTo: `${window.location.origin}`,
+        emailRedirectTo: getWebAuthRedirectUrl(),
       }
     });
 

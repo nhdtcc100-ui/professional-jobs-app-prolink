@@ -2244,6 +2244,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => subscription.unsubscribe();
   }, []);
 
+  // ── Capacitor Deep Link Listener: complete Google OAuth returning from Chrome/Safari ──
+  useEffect(() => {
+    let urlListener: any = null;
+    const attachUrlListener = async () => {
+      try {
+        const cap = (window as any)?.Capacitor;
+        if (!cap?.isNativePlatform?.()) return;
+        const { App } = await import('@capacitor/app');
+        const launch = await App.getLaunchUrl().catch(() => null);
+        if (launch?.url) {
+          await authService.handleOAuthCallbackUrl(launch.url);
+        }
+        urlListener = await App.addListener('appUrlOpen', async ({ url }: { url: string }) => {
+          if (url) {
+            await authService.handleOAuthCallbackUrl(url);
+          }
+        });
+      } catch {
+        // Not running in Capacitor — ignore
+      }
+    };
+    attachUrlListener();
+    return () => {
+      if (urlListener?.remove) urlListener.remove();
+    };
+  }, []);
+
   // ── Capacitor App Lifecycle: refresh data when app returns to foreground ──
   useEffect(() => {
     let capacitorListener: any = null;
