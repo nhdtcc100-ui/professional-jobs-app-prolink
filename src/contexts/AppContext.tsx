@@ -1202,25 +1202,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
 
         const delPostIds = getDeletedPostIds();
-        let filteredPosts = (sorted as any[]).filter(p => !delPostIds.has(p.id));
-
-        // ⏱️ Post Expiration Filter (Admin Controlled):
-        // If postExpiryDays > 0 and postExpiryActivatedAt is set, posts created AFTER
-        // the activation timestamp that exceed the expiry threshold are hidden from public feed.
-        // Posts created BEFORE the activation timestamp remain visible to all.
-        const expiryDays = platformSettings?.postExpiryDays || 0;
-        const activatedAt = platformSettings?.postExpiryActivatedAt;
-        if (expiryDays > 0 && activatedAt) {
-          const activatedMs = new Date(activatedAt).getTime();
-          const maxAgeMs = expiryDays * 24 * 60 * 60 * 1000;
-          const currentTime = Date.now();
-          filteredPosts = filteredPosts.filter(p => {
-            const pTime = new Date(p.created_at || p.timestamp?.toDate?.() || p.timestamp).getTime();
-            if (isNaN(pTime)) return true;
-            if (pTime < activatedMs) return true; // Created before activation -> KEEP
-            return (currentTime - pTime) <= maxAgeMs;
-          });
-        }
+        const filteredPosts = (sorted as any[]).filter(p => !delPostIds.has(p.id));
 
         setPosts(filteredPosts as any);
         // ✅ Cache posts in localStorage for instant load next time

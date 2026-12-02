@@ -2,7 +2,7 @@ import { safeVibrate } from '../../lib/utils/haptics';
 import React, { useState, useEffect, useMemo, useRef, startTransition } from 'react';
 import { motion, AnimatePresence, MotionConfig } from 'motion/react';
 import {
-  Home, Briefcase, Globe, MessageSquare, MoreHorizontal,
+  Home, Briefcase, Globe, MessageSquare, MoreHorizontal, User,
   Users, Info, LogOut, Shield, Phone, Building2, Moon, Sun, Wrench, LogIn, Settings, Palette, Headphones
 } from 'lucide-react';
 import { AppUser } from '../../types';
@@ -160,6 +160,20 @@ export const MobileNav: React.FC<MobileNavProps> = ({
       onClick: (e?: any) => void;
       preload?: () => void;
     }> = [];
+
+    if (appUser) {
+      list.push({
+        id: 'profile',
+        label: 'الملف الشخصي',
+        icon: User,
+        color: 'text-[#0a66c2]',
+        onClick: () => {
+          setSelectedProfile(null);
+          setActiveTab('profile');
+        },
+        preload: () => preloadTab('profile'),
+      });
+    }
 
     if (appUser?.isAdmin) {
       list.push({
@@ -663,7 +677,17 @@ export const MobileNav: React.FC<MobileNavProps> = ({
                           </div>
                         )}
                         <div className="flex-1 min-w-0">
-                          <p className="font-black text-slate-900 dark:text-white text-sm truncate">{appUser?.name}</p>
+                          <div className="flex items-center justify-between gap-1.5">
+                            <p className="font-black text-slate-900 dark:text-white text-sm truncate">{appUser?.name}</p>
+                            <span className="shrink-0 text-[9px] font-black text-[#0a66c2] dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 px-2 py-0.5 rounded-full">
+                              الملف الشخصي ↗
+                            </span>
+                          </div>
+                          {(appUser?.companyName || (appUser as any)?.company_name) && (
+                            <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                              {appUser?.companyName || (appUser as any)?.company_name}
+                            </p>
+                          )}
                           <div className="flex items-center gap-1.5 mt-0.5">
                             <span
                               className="text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full"

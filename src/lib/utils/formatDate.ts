@@ -89,3 +89,116 @@ export function safeTimeAgo(dateInput: any): string {
     return 'منذ قليل';
   }
 }
+
+export function parseDateSafe(dateInput: any): Date | null {
+  if (!dateInput) return null;
+  try {
+    let date: Date;
+    if (typeof dateInput?.toDate === 'function') {
+      date = dateInput.toDate();
+    } else if (dateInput instanceof Date) {
+      date = dateInput;
+    } else if (typeof dateInput === 'number') {
+      date = new Date(dateInput);
+    } else if (typeof dateInput === 'string') {
+      const parsed = new Date(dateInput);
+      if (!isNaN(parsed.getTime())) {
+        date = parsed;
+      } else {
+        const num = Number(dateInput);
+        if (!isNaN(num) && num > 0) date = new Date(num);
+        else return null;
+      }
+    } else if (typeof dateInput === 'object' && dateInput.seconds) {
+      date = new Date(dateInput.seconds * 1000);
+    } else {
+      return null;
+    }
+    return isNaN(date.getTime()) ? null : date;
+  } catch {
+    return null;
+  }
+}
+
+export interface PostDisplayWindow {
+  publishedAtText: string;
+  remainingText: string;
+  isExpired: boolean;
+  isPermanent: boolean;
+  remainingMs: number | null;
+  tone: 'permanent' | 'ok' | 'warning' | 'expired';
+}
+
+/**
+ * Computes Arabic publication timestamp and remaining Home-feed display duration
+ * based on the Admin-configured `expiryDays` setting (`0` = permanent).
+ */
+export function getPostDisplayWindow(dateInput: any, expiryDays: number): PostDisplayWindow {
+  const created = parseDateSafe(dateInput);
+  const publishedAtText = created
+    ? created.toLocaleDateString('ar-EG', {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+      })
+    : 'تاريخ غير محدد';
+
+  const daysNum = Number(expiryDays) || 0;
+  if (daysNum <= 0 || !created) {
+    return {
+      publishedAtText,
+      remainingText: 'عرض دائم في الرئيسية',
+      isExpired: false,
+      isPermanent: true,
+      remainingMs: null,
+      tone: 'permanent',
+    };
+  }
+
+  const totalMs = daysNum * 24 * 60 * 60 * 1000;
+  const expiresAtMs = created.getTime() + totalMs;
+  const remainingMs = expiresAtMs - Date.now();
+
+  if (remainingMs <= 0) {
+    return {
+      publishedAtText,
+      remainingText: 'انتهت مدة العرض في الرئيسية',
+      isExpired: true,
+      isPermanent: false,
+      remainingMs: 0,
+      tone: 'expired',
+    };
+  }
+
+  const totalHours = Math.ceil(remainingMs / (60 * 60 * 1000));
+  const remDays = Math.floor(remainingMs / (24 * 60 * 60 * 1000));
+  const remHours = Math.floor((remainingMs % (24 * 60 * 60 * 1000)) / (60 * 60 * 1000));
+
+  let remainingText: string;
+  if (remDays >= 1) {
+    const dayLabel = remDays === 1 ? 'يوم' : remDays === 2 ? 'يومان' : remDays <= 10 ? `${remDays} أيام` : `${remDays} يوماً`;
+    remainingText = remHours > 0 && remDays < 5
+      ? `متبقي للعرض: ${dayLabel} و${remHours} س`
+      : `متبقي للعرض: ${dayLabel}`;
+  } else {
+    const hourLabel = totalHours <= 1 ? 'أقل من ساعة' : totalHours === 2 ? 'ساعتان' : totalHours <= 10 ? `${totalHours} ساعات` : `${totalHours} ساعة`;
+    remainingText = `متبقي للعرض: ${hourLabel}`;
+  }
+
+  return {
+    publishedAtText,
+    remainingText,
+    isExpired: false,
+    isPermanent: false,
+    remainingMs,
+    tone: remDays <= 3 ? 'warning' : 'ok',
+  };
+}
+
+export function isWithinDisplayWindow(dateInput: any, expiryDays: number): boolean {
+  const daysNum = Number(expiryDays) || 0;
+  if (daysNum <= 0) return true;
+  const created = parseDateSafe(dateInput);
+  if (!created) return true;
+  return Date.now() - created.getTime() <= daysNum * 24 * 60 * 60 * 1000;
+}

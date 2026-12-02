@@ -9,21 +9,28 @@ import {
   ChevronsLeft, Upload, Download, Eye, CheckCircle2, Loader2,
   X, ExternalLink, Camera, RefreshCw,
   EyeOff, AlertCircle, WifiOff, KeyRound, ChevronDown, ChevronUp,
-  Shield, Wrench, ArrowRight, Sparkles, ArrowLeftRight, Clock
+  Shield, Wrench, ArrowRight, Sparkles, ArrowLeftRight, Clock,
+  Building2, Calendar, Plus, Users, Layers, Image as ImageIcon
 } from 'lucide-react';
 import { DEFAULT_NEWS_PLACEHOLDER, handleImageError } from '../../../lib/utils/placeholders';
 import { supabase, SUPABASE_URL, SUPABASE_ANON_KEY, AUTH_STORAGE_KEY, LEGACY_AUTH_STORAGE_KEY } from '../../../lib/supabase';
 import { profileService } from '../../../lib/services/profileService';
 import { cvService } from '../../../lib/services/cvService';
 import { mobileUploadService } from '../../../lib/services/mobileUploadService';
+import { jobService } from '../../../lib/services/jobService';
 import { AppUser, Post, Job } from '../../../types';
-import { isUserAdmin } from '../../../lib/utils/roleUtils';
+import { isUserAdmin, isJobPoster } from '../../../lib/utils/roleUtils';
 import { useAppContext } from '../../../contexts/AppContext';
 import { PostNewsCard } from '../PostNewsCard';
 import { DetailFeedPage } from '../DetailFeedPage';
+import { EditPostModal } from '../EditPostModal';
+import { JobCard } from '../missions/JobCard';
+import { EditJobModal } from '../missions/EditJobModal';
 import { GeneratedCVModal } from './GeneratedCVModal';
 import { CVBuilderPage } from './CVBuilderPage';
 import { buildProfileWithSyncedCv } from '../../../lib/utils/profileCvSync';
+import { getPostDisplayWindow, parseDateSafe, safeTimeAgo } from '../../../lib/utils/formatDate';
+import { getJobCategory } from '../../../lib/utils/jobCategoryUtils';
 
 interface ModernProfileViewProps {
   profile: AppUser;
@@ -54,12 +61,35 @@ export function ModernProfileView({
   onReturnToJob,
   returnToServiceUser,
 }: ModernProfileViewProps) {
-  const { posts: allContextPosts, allUsers: contextUsers, setPosts: setContextPosts, setActiveTab, addToast: contextAddToast, appUser, handleDeletePost, canUseMessaging, canUseAccountSwitch } = useAppContext();
+  const {
+    posts: allContextPosts,
+    jobs: allContextJobs,
+    allUsers: contextUsers,
+    connections,
+    setPosts: setContextPosts,
+    setJobs: setContextJobs,
+    setAllUsers: setContextAllUsers,
+    setActiveTab,
+    addToast: contextAddToast,
+    appUser,
+    handleDeletePost,
+    handleDeleteJob,
+    platformSettings,
+    refreshData,
+    canUseMessaging,
+    canUseAccountSwitch,
+  } = useAppContext();
   const activeProfile = isMe ? (appUser || profile) : profile;
   const effectiveUserId = isMe ? (appUser?.id || user?.id || profile?.id) : profile?.id;
   // ─── Form State ───────────────────────────────────────────────────────────────
-  const [profilePostDetail, setProfilePostDetail] = useState<{ items: any[]; index: number } | null>(null);
+  const [profileDetailFeed, setProfileDetailFeed] = useState<{ type: 'post' | 'job'; items: any[]; index: number } | null>(null);
+  const [editingProfilePost, setEditingProfilePost] = useState<Post | null>(null);
+  const [editingProfileJob, setEditingProfileJob] = useState<Job | null>(null);
+  const [isEditingInfo, setIsEditingInfo] = useState(false);
   const [name, setName] = useState(activeProfile?.name || '');
+  const [companyName, setCompanyName] = useState(
+    activeProfile?.companyName || (activeProfile as any)?.company_name || ''
+  );
   const [title, setTitle] = useState(activeProfile?.title || (activeProfile as any)?.display_title || (activeProfile as any)?.displayTitle || (activeProfile as any)?.industry || '');
   const [location, setLocation] = useState(activeProfile?.location || '');
   const [bio, setBio] = useState(activeProfile?.bio || '');
@@ -149,6 +179,7 @@ export function ModernProfileView({
     const src = isMe ? (appUser || profile) : profile;
     if (!src) return;
     setName(src.name || '');
+    setCompanyName((src as any).companyName || (src as any)?.company_name || '');
     setTitle(src.title || (src as any)?.display_title || (src as any)?.displayTitle || (src as any)?.industry || '');
     setLocation(src.location || '');
     setBio(src.bio || '');
@@ -164,6 +195,8 @@ export function ModernProfileView({
     isMe,
     profile?.id,
     profile?.name,
+    (profile as any)?.companyName,
+    (profile as any)?.company_name,
     profile?.title,
     (profile as any)?.display_title,
     profile?.location,
@@ -178,6 +211,8 @@ export function ModernProfileView({
     profile?.role,
     appUser?.id,
     appUser?.name,
+    (appUser as any)?.companyName,
+    (appUser as any)?.company_name,
     appUser?.title,
     (appUser as any)?.display_title,
     appUser?.location,
@@ -245,8 +280,11 @@ export function ModernProfileView({
     else if (typeof contextAddToast === 'function') contextAddToast(msg, type);
   }, [addToast, contextAddToast]);
   const [profilePosts, setProfilePosts] = useState<Post[]>([]);
+  const [profileJobs, setProfileJobs] = useState<Job[]>([]);
+  const [profileFeedFilter, setProfileFeedFilter] = useState<'all' | 'media' | 'article' | 'job'>('all');
   const [loadingPosts, setLoadingPosts] = useState(false);
   const isAdmin = Boolean(isUserAdmin(appUser) || appUser?.isAdmin || (appUser as any)?.is_admin);
+  const canManageProfile = isMe || isAdmin;
 
   const targetUserId = profile?.id || effectiveUserId;
 
@@ -256,12 +294,13 @@ export function ModernProfileView({
     let active = true;
     (supabase as any)
       .from('profiles')
-      .select('name, title, display_title, bio, location, phone, website, cv_url, avatar_url, cover_url')
+      .select('name, company_name, title, display_title, bio, location, phone, website, cv_url, avatar_url, cover_url, role')
       .eq('id', targetUserId)
       .maybeSingle()
       .then(({ data }: any) => {
         if (!active || !data) return;
         if (data.name) setName(data.name);
+        if (data.company_name !== undefined && data.company_name !== null) setCompanyName(data.company_name);
         if (data.title || data.display_title) setTitle(data.title || data.display_title);
         if (data.bio !== undefined && data.bio !== null) setBio(data.bio);
         if (data.location !== undefined && data.location !== null) setLocation(data.location);
@@ -269,6 +308,7 @@ export function ModernProfileView({
         if (data.cv_url) setCvUrl(data.cv_url);
         if (data.avatar_url) setAvatar(data.avatar_url);
         if (data.cover_url) setCoverUrl(data.cover_url);
+        if (data.role) setRole(data.role);
       })
       .catch(() => {});
     return () => { active = false; };
@@ -278,14 +318,21 @@ export function ModernProfileView({
     if (!targetUserId) return;
     setLoadingPosts(true);
     try {
-      const { data, error } = await (supabase as any)
-        .from('posts')
-        .select('*')
-        .eq('author_id', targetUserId)
-        .order('created_at', { ascending: false });
+      const [postsRes, jobsRes] = await Promise.all([
+        (supabase as any)
+          .from('posts')
+          .select('*')
+          .eq('author_id', targetUserId)
+          .order('created_at', { ascending: false }),
+        (supabase as any)
+          .from('jobs')
+          .select('*')
+          .eq('employer_id', targetUserId)
+          .order('created_at', { ascending: false }),
+      ]);
 
-      if (!error && data && data.length > 0) {
-        const mapped: Post[] = data.map((p: any) => ({
+      if (!postsRes.error && Array.isArray(postsRes.data)) {
+        const mapped: Post[] = postsRes.data.map((p: any) => ({
           id: p.id,
           authorId: p.author_id,
           authorName: p.author_name || profile?.name || 'مستخدم',
@@ -308,15 +355,37 @@ export function ModernProfileView({
         );
         setProfilePosts(matched);
       }
+
+      if (!jobsRes.error && Array.isArray(jobsRes.data)) {
+        const mappedJobs: Job[] = jobsRes.data.map((j: any) => ({
+          ...j,
+          jobType: j.job_type || j.jobType || 'دوام كامل',
+          category: getJobCategory(j),
+          working_hours: j.working_hours || j.workingHours || '',
+          workingHours: j.working_hours || j.workingHours || '',
+          employerName: j.company || companyName || profile?.name,
+          postedAt: j.created_at,
+        }));
+        setProfileJobs(mappedJobs);
+      } else {
+        const matchedJobs = (allContextJobs || []).filter(
+          (j: any) => j.employer_id === targetUserId || j.employerId === targetUserId
+        );
+        setProfileJobs(matchedJobs);
+      }
     } catch (_) {
       const matched = allContextPosts.filter(
         p => p.authorId === targetUserId || (p as any).author_id === targetUserId
       );
       setProfilePosts(matched);
+      const matchedJobs = (allContextJobs || []).filter(
+        (j: any) => j.employer_id === targetUserId || j.employerId === targetUserId
+      );
+      setProfileJobs(matchedJobs);
     } finally {
       setLoadingPosts(false);
     }
-  }, [targetUserId, profile?.name, avatar, title, allContextPosts]);
+  }, [targetUserId, profile?.name, avatar, title, companyName, allContextPosts, allContextJobs]);
 
   React.useEffect(() => {
     fetchProfilePosts();
@@ -334,6 +403,30 @@ export function ModernProfileView({
         return false;
       }
       return true;
+    }
+  };
+
+  const handleDeleteJobInProfile = async (jobId: string) => {
+    try {
+      if (handleDeleteJob) {
+        const res = await handleDeleteJob(jobId);
+        if (res === false) return false;
+      } else {
+        const { error } = isAdmin
+          ? await (supabase.from('jobs') as any).delete().eq('id', jobId)
+          : await jobService.deleteJob(jobId, effectiveUserId || '');
+        if (error) {
+          addToast('فشل حذف الوظيفة: ' + (error.message || ''), 'error');
+          return false;
+        }
+        addToast('🗑️ تم حذف الوظيفة بنجاح', 'success');
+      }
+      setProfileJobs(prev => prev.filter(j => j.id !== jobId));
+      setContextJobs?.((prev: Job[]) => prev.filter(j => j.id !== jobId));
+      return true;
+    } catch (err: any) {
+      addToast('فشل حذف الوظيفة: ' + (err?.message || ''), 'error');
+      return false;
     }
   };
 
@@ -795,8 +888,11 @@ export function ModernProfileView({
     if (!name.trim()) { addToast('الاسم لا يمكن أن يكون فارغاً', 'error'); return; }
     try {
       setSavingInfo(true);
-      const updates = {
+      const trimmedCompany = companyName.trim();
+      const updates: Record<string, any> = {
         name: name.trim(),
+        companyName: trimmedCompany,
+        company_name: trimmedCompany,
         title: title.trim(),
         display_title: title.trim(),
         displayTitle: title.trim(),
@@ -820,8 +916,14 @@ export function ModernProfileView({
           updated_at: now,
         }));
       }
+      if (setContextAllUsers) {
+        setContextAllUsers((prev: any[]) =>
+          prev.map(u => (u.id === effectiveUserId ? { ...u, ...updates } : u))
+        );
+      }
+      setIsEditingInfo(false);
       window.dispatchEvent(new CustomEvent('prolink_cv_updated', { detail: syncedCvData }));
-      addToast('✅ تم حفظ المعلومات الشخصية ومزامنة السيرة الذاتية بنجاح!', 'success');
+      addToast('✅ تم حفظ المعلومات الشخصية وبيانات الشركة بنجاح!', 'success');
     } catch (err: any) {
       addToast('فشل حفظ المعلومات: ' + (err?.message || ''), 'error');
     } finally {
@@ -1117,12 +1219,96 @@ export function ModernProfileView({
     );
   }
 
+  const acceptedConnectionsCount = React.useMemo(() => {
+    if (!Array.isArray(connections) || !targetUserId) return 0;
+    return connections.filter(
+      (c: any) =>
+        c.status === 'accepted' &&
+        (c.requesterId === targetUserId || c.recipientId === targetUserId)
+    ).length;
+  }, [connections, targetUserId]);
+
+  const isEmployerRole = role === 'employer' || Boolean(companyName.trim());
+
   return (
     <div
-      className="w-full max-w-5xl mx-auto space-y-[clamp(1rem,2.6vw,1.75rem)] pt-[clamp(0.5rem,2vw,1.5rem)] px-[clamp(0.65rem,2.8vw,1.5rem)]"
-      style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + var(--bottomnav-h, 88px) + 1rem)' }}
+      className="min-h-[100dvh] w-full bg-slate-50/70 dark:bg-[#070b14] flex flex-col"
       dir="rtl"
     >
+      {/* ── Dedicated Full-Page Sticky Navigation Header ── */}
+      <header
+        className="sticky top-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl border-b border-slate-200/70 dark:border-slate-800/80 shadow-xs"
+        style={{ paddingTop: 'max(env(safe-area-inset-top, 0px), 0px)' }}
+      >
+        <div className="max-w-5xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            {onBack && (
+              <button
+                type="button"
+                onClick={onBack}
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl text-xs font-black transition-all active:scale-95 cursor-pointer shrink-0"
+              >
+                <ArrowRight size={15} />
+                <span>رجوع</span>
+              </button>
+            )}
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-base font-black text-slate-900 dark:text-white truncate leading-tight">
+                {isMe ? 'ملفي الشخصي' : (companyName || name || 'الملف الشخصي')}
+              </h2>
+              <p className="text-[10px] font-bold text-slate-400 truncate leading-tight">
+                {role === 'employer'
+                  ? (companyName ? `حساب شركة / مؤسسة • ${companyName}` : 'حساب صاحب عمل')
+                  : role === 'freelancer'
+                    ? 'حساب عمل حر'
+                    : 'الملف المهني'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {isMe ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveProfileTab('info');
+                  setIsEditingInfo(prev => !prev);
+                }}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-black transition-all active:scale-95 cursor-pointer ${
+                  isEditingInfo
+                    ? 'bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-white'
+                    : 'bg-[#0a66c2] hover:bg-[#004182] text-white shadow-sm shadow-blue-600/20'
+                }`}
+              >
+                <Pencil size={13} />
+                <span>{isEditingInfo ? 'إنهاء التعديل' : 'تعديل الملف'}</span>
+              </button>
+            ) : (
+              (phone || (profile as any)?.website || cvUrl) && (
+                <button
+                  type="button"
+                  onClick={() => openContactMenu({
+                    phone,
+                    name: profile?.name,
+                    website: (profile as any)?.website,
+                    cvUrl: (profile as any)?.cv_url || profile?.cvUrl,
+                  })}
+                  title="تواصل"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black shadow-md shadow-emerald-500/20 transition-all active:scale-95 cursor-pointer"
+                >
+                  <Phone size={13} />
+                  <span>تواصل</span>
+                </button>
+              )
+            )}
+          </div>
+        </div>
+      </header>
+
+      <div
+        className="w-full max-w-5xl mx-auto space-y-[clamp(1rem,2.6vw,1.75rem)] pt-[clamp(0.75rem,2vw,1.5rem)] px-[clamp(0.65rem,2.8vw,1.5rem)] flex-1"
+        style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + var(--bottomnav-h, 88px) + 1.5rem)' }}
+      >
 
       {/* Return to Job Details Banner (shown when arriving from a job detail view) */}
       {returnToJob && (
@@ -1194,8 +1380,8 @@ export function ModernProfileView({
         </motion.div>
       )}
 
-      {/* General Back Button when viewing someone else's profile */}
-      {!isMe && !returnToJob && !returnToServiceUser && onBack && (
+      {/* General Back Button removed in favor of dedicated Sticky Page Header */}
+      {false && !isMe && !returnToJob && !returnToServiceUser && onBack && (
         <div className="flex items-center justify-between mb-2">
           <button
             type="button"
@@ -1319,6 +1505,83 @@ export function ModernProfileView({
                   </button>
                 </>
               )}
+            </div>
+          </div>
+
+          {/* ── Executive Identity Showcase & Quick Stats ── */}
+          <div className="space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+              <div className="min-w-0 space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight">
+                    {name || 'مستخدم المنصة'}
+                  </h1>
+                  <span className={`text-[10px] font-black px-2.5 py-1 rounded-full border ${
+                    role === 'employer'
+                      ? 'bg-blue-50 dark:bg-blue-950/50 text-[#0a66c2] dark:text-blue-300 border-blue-200/70 dark:border-blue-800/60'
+                      : role === 'freelancer'
+                        ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border-amber-200/70 dark:border-amber-800/60'
+                        : 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200/70 dark:border-emerald-800/60'
+                  }`}>
+                    {role === 'employer' ? 'صاحب عمل 💼' : role === 'freelancer' ? 'عمل حر ⚡' : 'باحث عن عمل 🔍'}
+                  </span>
+                </div>
+
+                {/* اسم الشركة أو المؤسسة لصاحب العمل */}
+                {isEmployerRole && (
+                  <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-gradient-to-l from-blue-50 to-indigo-50/70 dark:from-blue-950/50 dark:to-indigo-950/40 border border-blue-200/70 dark:border-blue-800/50 text-[#0a66c2] dark:text-blue-300 shadow-2xs max-w-full">
+                    <Building2 size={15} className="shrink-0" />
+                    <span className="text-xs sm:text-sm font-black truncate">
+                      {companyName.trim() || (isMe ? 'أضف اسم الشركة أو المؤسسة من تعديل البيانات' : 'شركة / مؤسسة معتمدة')}
+                    </span>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs font-bold text-slate-500 dark:text-slate-400">
+                  {title && (
+                    <span className="inline-flex items-center gap-1.5">
+                      <Briefcase size={13} className="text-[#0a66c2] dark:text-blue-400 shrink-0" />
+                      <span>{title}</span>
+                    </span>
+                  )}
+                  {location && (
+                    <span className="inline-flex items-center gap-1.5">
+                      <MapPin size={13} className="text-rose-500 shrink-0" />
+                      <span>{location}</span>
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {bio && !isEditingInfo && (
+              <div className="p-3.5 sm:p-4 rounded-2xl bg-slate-50/90 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 text-xs sm:text-sm text-slate-700 dark:text-slate-200 font-medium leading-relaxed whitespace-pre-wrap">
+                {bio}
+              </div>
+            )}
+
+            {/* ── Compact Stats Strip ── */}
+            <div className="grid grid-cols-3 gap-2 sm:gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => { setActiveProfileTab('posts'); setProfileFeedFilter('all'); }}
+                className="p-2.5 sm:p-3 rounded-2xl bg-slate-50/90 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/60 hover:border-blue-300 dark:hover:border-blue-700 transition-all text-center cursor-pointer"
+              >
+                <span className="block text-base sm:text-lg font-black text-slate-900 dark:text-white leading-none">{profilePosts.length}</span>
+                <span className="block text-[10px] font-bold text-slate-400 mt-1">المنشورات</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => { setActiveProfileTab('posts'); setProfileFeedFilter('job'); }}
+                className="p-2.5 sm:p-3 rounded-2xl bg-slate-50/90 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/60 hover:border-blue-300 dark:hover:border-blue-700 transition-all text-center cursor-pointer"
+              >
+                <span className="block text-base sm:text-lg font-black text-[#0a66c2] dark:text-blue-400 leading-none">{profileJobs.length}</span>
+                <span className="block text-[10px] font-bold text-slate-400 mt-1">الوظائف</span>
+              </button>
+              <div className="p-2.5 sm:p-3 rounded-2xl bg-slate-50/90 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/60 text-center">
+                <span className="block text-base sm:text-lg font-black text-emerald-600 dark:text-emerald-400 leading-none">{acceptedConnectionsCount}</span>
+                <span className="block text-[10px] font-bold text-slate-400 mt-1">الشبكة</span>
+              </div>
             </div>
           </div>
 
@@ -1481,79 +1744,123 @@ export function ModernProfileView({
             </motion.div>
           )}
 
-          {/* عنوان "المعلومات الشخصية" — منفصل بمسافة واضحة وبطاقة أنيقة */}
-          <div className="flex items-center gap-2.5 pt-2 pb-2 mb-6 border-b border-slate-100 dark:border-slate-800/80">
-            <div className={iconBadge}><User size={17} /></div>
-            <span className="text-base sm:text-lg font-black text-slate-800 dark:text-white">المعلومات الشخصية</span>
-          </div>
-
-          {/* الاسم */}
-          <div className={inputCard}>
-            <span className={floatLabel}>الاسم</span>
-            <div className="flex items-center gap-3">
-              {isMe ? (
-                <input type="text" value={name} onChange={(e) => setName(e.target.value)}
-                  placeholder="أدخل اسمك الكامل"
-                  className="w-full bg-transparent outline-none text-sm sm:text-base font-bold text-slate-800 dark:text-white" />
-              ) : (
-                <p className="w-full text-sm sm:text-base font-bold text-slate-800 dark:text-white">{name}</p>
-              )}
-              <User size={17} className="text-slate-400 shrink-0" />
+          {/* عنوان "المعلومات الشخصية" — عرض احترافي أو تحرير عند الطلب */}
+          <div className="flex items-center justify-between gap-2 pt-2 pb-2 mb-4 border-b border-slate-100 dark:border-slate-800/80">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className={iconBadge}><User size={17} /></div>
+              <span className="text-base sm:text-lg font-black text-slate-800 dark:text-white truncate">المعلومات الشخصية</span>
             </div>
-          </div>
-
-          {/* المسمى الوظيفي */}
-          <div className={inputCard}>
-            <span className={floatLabel}>المسمى الوظيفي / الاختصاص</span>
-            <div className="flex items-center gap-3">
-              {isMe ? (
-                <input type="text" value={title} onChange={(e) => setTitle(e.target.value)}
-                  placeholder="مثال: مطور برمجيات، مهندس شبكات..."
-                  className="w-full bg-transparent outline-none text-sm sm:text-base font-bold text-slate-800 dark:text-white" />
-              ) : (
-                <p className="w-full text-sm sm:text-base font-bold text-slate-800 dark:text-white">{title || '—'}</p>
-              )}
-              <Briefcase size={17} className="text-slate-400 shrink-0" />
-            </div>
-          </div>
-
-          {/* العنوان */}
-          <div className={inputCard}>
-            <span className={floatLabel}>العنوان</span>
-            <div className="flex items-center gap-3">
-              {isMe ? (
-                <input type="text" value={location} onChange={(e) => setLocation(e.target.value)}
-                  placeholder="مثال: بغداد، المشتل"
-                  className="w-full bg-transparent outline-none text-sm sm:text-base font-bold text-slate-800 dark:text-white" />
-              ) : (
-                <p className="w-full text-sm sm:text-base font-bold text-slate-800 dark:text-white">{location || '—'}</p>
-              )}
-              <MapPin size={17} className="text-slate-400 shrink-0" />
-            </div>
-          </div>
-
-          {/* النبذة التعريفية */}
-          <div className={inputCard}>
-            <span className={floatLabel}>النبذة التعريفية</span>
-            {isMe ? (
-              <textarea rows={3} value={bio} onChange={(e) => setBio(e.target.value)}
-                placeholder="اكتب نبذة مختصرة عن خبرتك واهتماماتك..."
-                className="w-full bg-transparent outline-none text-sm font-medium text-slate-800 dark:text-white resize-none" />
-            ) : (
-              <p className="text-sm text-slate-700 dark:text-slate-200 font-medium whitespace-pre-wrap leading-relaxed">
-                {bio || 'لا توجد نبذة تعريفية مسجلة.'}
-              </p>
+            {isMe && (
+              <button
+                type="button"
+                onClick={() => setIsEditingInfo(prev => !prev)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 dark:bg-blue-900/30 text-[#0a66c2] dark:text-blue-300 border border-blue-200/60 dark:border-blue-800/50 text-xs font-black hover:bg-blue-100 transition-all cursor-pointer shrink-0"
+              >
+                <Pencil size={13} />
+                <span>{isEditingInfo ? 'عرض الملخص' : 'تعديل البيانات'}</span>
+              </button>
             )}
           </div>
 
-          {isMe && (
-            <button type="button" onClick={handleSavePersonalInfo} disabled={savingInfo} className={saveBtn}>
-              <div className="flex items-center gap-1 text-blue-200"><ChevronsLeft size={22} /></div>
-              <div className="flex items-center gap-2">
-                {savingInfo && <Loader2 size={18} className="animate-spin text-blue-200" />}
-                <span>{savingInfo ? 'جاري الحفظ...' : 'حفظ'}</span>
+          {!isMe || !isEditingInfo ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/50 p-3.5 flex items-center gap-3">
+                <User size={17} className="text-[#0a66c2] shrink-0" />
+                <div className="min-w-0">
+                  <span className="block text-[10px] font-black text-slate-400">الاسم الكامل</span>
+                  <span className="text-xs sm:text-sm font-black text-slate-800 dark:text-white truncate block">{name || '—'}</span>
+                </div>
               </div>
-            </button>
+              {isEmployerRole && (
+                <div className="rounded-2xl border border-blue-200/70 dark:border-blue-800/50 bg-blue-50/40 dark:bg-blue-950/20 p-3.5 flex items-center gap-3">
+                  <Building2 size={17} className="text-[#0a66c2] shrink-0" />
+                  <div className="min-w-0">
+                    <span className="block text-[10px] font-black text-blue-500 dark:text-blue-400">اسم الشركة أو المؤسسة</span>
+                    <span className="text-xs sm:text-sm font-black text-slate-800 dark:text-white truncate block">
+                      {companyName || (isMe ? 'غير محدد — اضغط تعديل لإضافته' : '—')}
+                    </span>
+                  </div>
+                </div>
+              )}
+              <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/50 p-3.5 flex items-center gap-3">
+                <Briefcase size={17} className="text-[#0a66c2] shrink-0" />
+                <div className="min-w-0">
+                  <span className="block text-[10px] font-black text-slate-400">المسمى الوظيفي / الاختصاص</span>
+                  <span className="text-xs sm:text-sm font-black text-slate-800 dark:text-white truncate block">{title || '—'}</span>
+                </div>
+              </div>
+              <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/50 p-3.5 flex items-center gap-3">
+                <MapPin size={17} className="text-rose-500 shrink-0" />
+                <div className="min-w-0">
+                  <span className="block text-[10px] font-black text-slate-400">العنوان / المدينة</span>
+                  <span className="text-xs sm:text-sm font-black text-slate-800 dark:text-white truncate block">{location || '—'}</span>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {/* الاسم */}
+              <div className={inputCard}>
+                <span className={floatLabel}>الاسم</span>
+                <div className="flex items-center gap-3">
+                  <input type="text" value={name} onChange={(e) => setName(e.target.value)}
+                    placeholder="أدخل اسمك الكامل"
+                    className="w-full bg-transparent outline-none text-sm sm:text-base font-bold text-slate-800 dark:text-white" />
+                  <User size={17} className="text-slate-400 shrink-0" />
+                </div>
+              </div>
+
+              {/* اسم الشركة أو المؤسسة (لصاحب العمل) */}
+              {isEmployerRole && (
+                <div className={inputCard}>
+                  <span className={floatLabel}>اسم الشركة أو المؤسسة</span>
+                  <div className="flex items-center gap-3">
+                    <input type="text" value={companyName} onChange={(e) => setCompanyName(e.target.value)}
+                      placeholder="مثال: شركة النخبة للتقنية / مؤسسة الأمل..."
+                      className="w-full bg-transparent outline-none text-sm sm:text-base font-bold text-slate-800 dark:text-white" />
+                    <Building2 size={17} className="text-[#0a66c2] shrink-0" />
+                  </div>
+                </div>
+              )}
+
+              {/* المسمى الوظيفي */}
+              <div className={inputCard}>
+                <span className={floatLabel}>المسمى الوظيفي / الاختصاص</span>
+                <div className="flex items-center gap-3">
+                  <input type="text" value={title} onChange={(e) => setTitle(e.target.value)}
+                    placeholder="مثال: مطور برمجيات، مدير موارد بشرية..."
+                    className="w-full bg-transparent outline-none text-sm sm:text-base font-bold text-slate-800 dark:text-white" />
+                  <Briefcase size={17} className="text-slate-400 shrink-0" />
+                </div>
+              </div>
+
+              {/* العنوان */}
+              <div className={inputCard}>
+                <span className={floatLabel}>العنوان</span>
+                <div className="flex items-center gap-3">
+                  <input type="text" value={location} onChange={(e) => setLocation(e.target.value)}
+                    placeholder="مثال: بغداد، المنصور"
+                    className="w-full bg-transparent outline-none text-sm sm:text-base font-bold text-slate-800 dark:text-white" />
+                  <MapPin size={17} className="text-slate-400 shrink-0" />
+                </div>
+              </div>
+
+              {/* النبذة التعريفية */}
+              <div className={inputCard}>
+                <span className={floatLabel}>النبذة التعريفية</span>
+                <textarea rows={3} value={bio} onChange={(e) => setBio(e.target.value)}
+                  placeholder="اكتب نبذة مختصرة عن الشركة أو خبرتك واهتماماتك..."
+                  className="w-full bg-transparent outline-none text-sm font-medium text-slate-800 dark:text-white resize-none" />
+              </div>
+
+              <button type="button" onClick={handleSavePersonalInfo} disabled={savingInfo} className={saveBtn}>
+                <div className="flex items-center gap-1 text-blue-200"><ChevronsLeft size={22} /></div>
+                <div className="flex items-center gap-2">
+                  {savingInfo && <Loader2 size={18} className="animate-spin text-blue-200" />}
+                  <span>{savingInfo ? 'جاري الحفظ...' : 'حفظ التغييرات'}</span>
+                </div>
+              </button>
+            </div>
           )}
         </div>
       </motion.div>
@@ -1610,14 +1917,14 @@ export function ModernProfileView({
             <FileText size={13} className="shrink-0" />
           </span>
           <span className="truncate leading-tight">
-            المنشورات<span className="hidden sm:inline"> والمقالات</span>
+            المنشورات<span className="hidden sm:inline"> والوظائف</span>
           </span>
           <span className={`shrink-0 min-w-[1.35rem] h-5 px-1.5 rounded-full inline-flex items-center justify-center text-[10px] font-mono font-black leading-none transition-colors ${
             activeProfileTab === 'posts'
               ? 'bg-white/25 text-white'
               : 'bg-blue-50 dark:bg-slate-800 text-[#0a66c2] dark:text-blue-400 border border-blue-100 dark:border-slate-700'
           }`}>
-            {profilePosts.length}
+            {profilePosts.length + profileJobs.length}
           </span>
         </button>
       </div>
@@ -2027,8 +2334,56 @@ export function ModernProfileView({
         )}
       </motion.div>
         </>
-      ) : (
-        /* ─── Posts & Articles Tab Content ─── */
+      ) : (() => {
+        /* ─── Unified Posts, Images, Articles & Jobs Tab Content ─── */
+        const globalExpiryDays = platformSettings?.postExpiryDays || 0;
+        const jobsExpiryDays = platformSettings?.postExpiryApplyToJobs === false ? 0 : globalExpiryDays;
+
+        const isArticlePost = (p: any) =>
+          p?.post_type === 'article' || p?.type === 'article' || (!p?.imageUrl && typeof p?.content === 'string' && p.content.trim().startsWith('# '));
+
+        const unifiedItems = [
+          ...profilePosts.map((p: any) => {
+            const art = isArticlePost(p);
+            const hasMedia = Boolean(p.imageUrl || p.videoUrl);
+            const kind = art ? 'article' : (hasMedia ? 'media' : 'media');
+            return {
+              kind: kind as 'media' | 'article',
+              id: p.id,
+              createdAt: p.created_at || p.timestamp,
+              data: p,
+              expiryDays: globalExpiryDays,
+            };
+          }),
+          ...profileJobs.map((j: any) => ({
+            kind: 'job' as const,
+            id: j.id,
+            createdAt: j.created_at || j.postedAt,
+            data: j,
+            expiryDays: jobsExpiryDays,
+          })),
+        ].sort((a, b) => {
+          const da = parseDateSafe(a.createdAt)?.getTime() || 0;
+          const db = parseDateSafe(b.createdAt)?.getTime() || 0;
+          return db - da;
+        });
+
+        const mediaCount = unifiedItems.filter(it => it.kind === 'media').length;
+        const articleCount = unifiedItems.filter(it => it.kind === 'article').length;
+        const jobCount = unifiedItems.filter(it => it.kind === 'job').length;
+
+        const filteredItems = profileFeedFilter === 'all'
+          ? unifiedItems
+          : unifiedItems.filter(it => it.kind === profileFeedFilter);
+
+        const toneClasses = {
+          permanent: 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700',
+          ok: 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200/80 dark:border-emerald-800/50',
+          warning: 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-200/80 dark:border-amber-800/50',
+          expired: 'bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 border-red-200/80 dark:border-red-800/50',
+        };
+
+        return (
         <motion.div
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
@@ -2036,39 +2391,85 @@ export function ModernProfileView({
           className="space-y-4"
         >
           {/* Header Action Bar */}
-          <div className="flex items-center justify-between gap-3 flex-wrap p-4 bg-white dark:bg-slate-900 rounded-3xl border border-slate-100 dark:border-slate-800 shadow-sm">
-            <div className="min-w-0 flex-1">
-              <h3 className="font-black text-sm text-slate-800 dark:text-white truncate">منشورات ومقالات {profile?.name}</h3>
-              <p className="text-[11px] font-bold text-slate-400 mt-0.5">
-                {profilePosts.length === 0 ? 'لا توجد مشاركات حتى الآن' : `${profilePosts.length} مشاركة منشورة`}
-              </p>
+          <div className="p-4 sm:p-5 bg-white dark:bg-slate-900 rounded-3xl border border-slate-100 dark:border-slate-800 shadow-sm space-y-3.5">
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <div className="min-w-0 flex-1">
+                <h3 className="font-black text-sm sm:text-base text-slate-800 dark:text-white truncate">
+                  منشورات {companyName || name || profile?.name}
+                </h3>
+                <p className="text-[11px] font-bold text-slate-400 mt-0.5">
+                  {unifiedItems.length === 0
+                    ? 'لا توجد منشورات أو مقالات أو وظائف حتى الآن'
+                    : `${unifiedItems.length} عنصر منشور (صور، مقالات، وظائف)`}
+                </p>
+              </div>
+              {isMe && (
+                <div className="flex items-center gap-2 flex-wrap shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => { setActiveTab?.('home'); addToast('يمكنك مشاركة صورة أو كتابة مقال من صندوق النشر 🚀'); }}
+                    className="shrink-0 px-3.5 py-2 bg-gradient-to-l from-[#0a66c2] to-indigo-600 text-white text-xs font-black rounded-xl shadow-md shadow-blue-600/20 hover:brightness-110 active:scale-95 transition-all inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  >
+                    <Plus size={14} className="shrink-0" />
+                    <span>منشور / مقال</span>
+                  </button>
+                  {(role === 'employer' || isAdmin) && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab?.('post-job')}
+                      className="shrink-0 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black rounded-xl shadow-md shadow-emerald-600/20 active:scale-95 transition-all inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                    >
+                      <Briefcase size={14} className="shrink-0" />
+                      <span>نشر وظيفة</span>
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
-            {isMe && (
-              <button
-                type="button"
-                onClick={() => { setActiveTab?.('home'); addToast('يمكنك كتابة مقال أو مشاركة صورة من صندوق النشر 🚀'); }}
-                className="shrink-0 px-3.5 py-2 bg-gradient-to-l from-[#0a66c2] to-indigo-600 text-white text-xs font-black rounded-xl shadow-md shadow-blue-600/20 hover:brightness-110 active:scale-95 transition-all inline-flex items-center gap-1.5 whitespace-nowrap overflow-hidden cursor-pointer"
-              >
-                <FileText size={14} className="shrink-0" />
-                <span>منشور جديد</span>
-              </button>
-            )}
+
+            {/* Filter Chips */}
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+              {[
+                { id: 'all' as const, label: 'الكل', count: unifiedItems.length },
+                { id: 'media' as const, label: 'صور ومنشورات', count: mediaCount },
+                { id: 'article' as const, label: 'مقالات', count: articleCount },
+                { id: 'job' as const, label: 'وظائف', count: jobCount },
+              ].map(f => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setProfileFeedFilter(f.id)}
+                  className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-black border transition-all cursor-pointer ${
+                    profileFeedFilter === f.id
+                      ? 'bg-[#0a66c2] text-white border-[#0a66c2] shadow-sm'
+                      : 'bg-slate-50 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <span>{f.label}</span>
+                  <span className={`px-1.5 py-0.5 rounded-full text-[9px] font-mono ${
+                    profileFeedFilter === f.id ? 'bg-white/25 text-white' : 'bg-white dark:bg-slate-900 text-slate-500'
+                  }`}>
+                    {f.count}
+                  </span>
+                </button>
+              ))}
+            </div>
           </div>
 
-          {/* Posts List / Empty State / Loader */}
+          {/* Posts & Jobs List / Empty State / Loader */}
           {loadingPosts ? (
             <div className="p-12 text-center bg-white dark:bg-slate-900 rounded-3xl border border-slate-100 dark:border-slate-800 flex flex-col items-center justify-center gap-3">
               <Loader2 size={28} className="animate-spin text-[#0a66c2]" />
-              <p className="text-xs font-bold text-slate-400">جاري تحميل المنشورات والمقالات...</p>
+              <p className="text-xs font-bold text-slate-400">جاري تحميل المنشورات والمقالات والوظائف...</p>
             </div>
-          ) : profilePosts.length === 0 ? (
+          ) : filteredItems.length === 0 ? (
             <div className="p-10 text-center bg-white dark:bg-slate-900 rounded-3xl border border-dashed border-slate-200 dark:border-slate-800 flex flex-col items-center justify-center gap-3">
               <div className="w-14 h-14 rounded-2xl bg-purple-50 dark:bg-purple-950/40 text-purple-600 dark:text-purple-400 flex items-center justify-center shadow-sm">
                 <FileText size={26} />
               </div>
-              <h4 className="font-black text-sm text-slate-800 dark:text-white">لا توجد منشورات أو مقالات بعد</h4>
+              <h4 className="font-black text-sm text-slate-800 dark:text-white">لا توجد عناصر في هذا القسم</h4>
               <p className="text-xs text-slate-400 max-w-xs leading-relaxed">
-                {isMe ? 'شارك أفكارك المهنية، صورك، أو مقالاتك مع المجتمع المهني لزيادة فرصك.' : 'لم يقم هذا المستخدم بنشر أي مقالات أو صور حتى الآن.'}
+                {isMe ? 'كل ما تنشره من صور أو مقالات أو وظائف يظهر هنا مع إمكانية التعديل والحذف ومتابعة مدة العرض.' : 'لم يقم هذا المستخدم بنشر عناصر مطابقة حتى الآن.'}
               </p>
               {isMe && (
                 <button
@@ -2076,43 +2477,76 @@ export function ModernProfileView({
                   onClick={() => { setActiveTab?.('home'); addToast('يمكنك كتابة مقال أو مشاركة صورة من صندوق النشر ✍️'); }}
                   className="mt-2 px-6 py-2.5 rounded-full bg-gradient-to-l from-[#0a66c2] to-[#004182] text-white text-xs font-black shadow-md hover:scale-105 active:scale-95 transition-all cursor-pointer"
                 >
-                  كتابة أول مقال أو منشور ✍️
+                  نشر أول محتوى ✍️
                 </button>
               )}
             </div>
           ) : (
             <div className="space-y-4">
-              {profilePosts.map((post, idx) => (
-                <div
-                  key={post.id || idx}
-                  className="relative group cursor-pointer transition-all duration-200 hover:-translate-y-0.5"
-                  onClick={() => {
-                    const postIdx = profilePosts.findIndex((p: any) => p.id === post.id);
-                    setProfilePostDetail({ items: profilePosts, index: Math.max(0, postIdx) });
-                  }}
-                >
-                  <PostNewsCard
-                    post={post}
-                    allUsers={contextUsers || []}
-                    onClick={(p: any) => {
-                      const postIdx = profilePosts.findIndex((pp: any) => pp.id === p.id);
-                      setProfilePostDetail({ items: profilePosts, index: Math.max(0, postIdx) });
-                    }}
-                    onDeletePost={isMe ? handleDeletePostInProfile : undefined}
-                  />
-                  {/* Open indicator */}
-                  <div className="absolute top-3 left-3 opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none">
-                    <div className="bg-[#0a66c2] text-white text-[10px] font-black px-2.5 py-1 rounded-full shadow-lg flex items-center gap-1">
-                      <Eye size={10} />
-                      <span>فتح</span>
+              {filteredItems.map((item, idx) => {
+                const win = getPostDisplayWindow(item.createdAt, item.expiryDays);
+                const kindLabel = item.kind === 'job' ? 'وظيفة 💼' : item.kind === 'article' ? 'مقال 📝' : 'صورة / منشور 🖼️';
+                return (
+                  <div
+                    key={`${item.kind}-${item.id || idx}`}
+                    className="rounded-3xl bg-white dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800 p-2.5 sm:p-3 shadow-xs space-y-2.5"
+                  >
+                    {/* Publish timestamp + Remaining Home-feed display duration bar */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-2 pt-1">
+                      <div className="flex flex-wrap items-center gap-2 text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                        <span className="px-2 py-0.5 rounded-lg bg-blue-50 dark:bg-blue-950/50 text-[#0a66c2] dark:text-blue-300 font-black">
+                          {kindLabel}
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <Calendar size={11} className="text-slate-400" />
+                          <span>نُشر: {win.publishedAtText} ({safeTimeAgo(item.createdAt)})</span>
+                        </span>
+                      </div>
+
+                      <div className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-[10px] font-black ${toneClasses[win.tone]}`}>
+                        <Clock size={11} />
+                        <span>{win.remainingText}</span>
+                      </div>
                     </div>
+
+                    {item.kind === 'job' ? (
+                      <JobCard
+                        job={item.data}
+                        onClick={(j) => {
+                          const jIdx = Math.max(0, profileJobs.findIndex(pj => pj.id === j.id));
+                          setProfileDetailFeed({ type: 'job', items: profileJobs, index: jIdx });
+                        }}
+                        onEditJob={canManageProfile ? (j) => setEditingProfileJob(j) : undefined}
+                        onDeleteJob={canManageProfile ? handleDeleteJobInProfile : undefined}
+                      />
+                    ) : (
+                      <div
+                        className="relative group cursor-pointer"
+                        onClick={() => {
+                          const postIdx = Math.max(0, profilePosts.findIndex((p: any) => p.id === item.id));
+                          setProfileDetailFeed({ type: 'post', items: profilePosts, index: postIdx });
+                        }}
+                      >
+                        <PostNewsCard
+                          post={item.data}
+                          allUsers={contextUsers || []}
+                          onClick={(p: any) => {
+                            const postIdx = Math.max(0, profilePosts.findIndex((pp: any) => pp.id === p.id));
+                            setProfileDetailFeed({ type: 'post', items: profilePosts, index: postIdx });
+                          }}
+                          onEditPost={canManageProfile ? (p: Post) => setEditingProfilePost(p) : undefined}
+                          onDeletePost={canManageProfile ? handleDeletePostInProfile : undefined}
+                        />
+                      </div>
+                    )}
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </motion.div>
-      )}
+        );
+      })()}
 
       {/* ─── Visitor: Message Button (only when messaging is open) ─────────────── */}
       {!isMe && canUseMessaging && (
@@ -2275,16 +2709,46 @@ export function ModernProfileView({
       document.body
     )}
 
-      {/* ── Post Detail Feed (opens from profile posts tab) ── */}
-      {profilePostDetail && createPortal(
+      {/* ── Post / Job Detail Feed (opens from profile posts tab) ── */}
+      {profileDetailFeed && createPortal(
         <DetailFeedPage
-          type="post"
-          items={profilePostDetail.items}
-          initialIndex={profilePostDetail.index}
-          onClose={() => setProfilePostDetail(null)}
-          onDeletePost={isMe ? handleDeletePostInProfile : undefined}
+          type={profileDetailFeed.type}
+          items={profileDetailFeed.items}
+          initialIndex={profileDetailFeed.index}
+          onClose={() => setProfileDetailFeed(null)}
+          onEditPost={canManageProfile ? (p: any) => setEditingProfilePost(p) : undefined}
+          onDeletePost={canManageProfile ? handleDeletePostInProfile : undefined}
           appUser={appUser}
           allUsers={contextUsers || []}
+        />,
+        document.body
+      )}
+
+      {/* ── Edit Post Modal (from Profile Posts) ── */}
+      {editingProfilePost && createPortal(
+        <EditPostModal
+          post={editingProfilePost}
+          onClose={() => setEditingProfilePost(null)}
+          onSuccess={(updated) => {
+            setProfilePosts(prev => prev.map(p => p.id === updated.id ? { ...p, ...updated } : p));
+            setContextPosts?.(prev => prev.map(p => p.id === updated.id ? { ...p, ...updated } : p));
+            setEditingProfilePost(null);
+          }}
+        />,
+        document.body
+      )}
+
+      {/* ── Edit Job Modal (from Profile Posts) ── */}
+      {editingProfileJob && createPortal(
+        <EditJobModal
+          job={editingProfileJob}
+          onClose={() => setEditingProfileJob(null)}
+          onSuccess={(updatedJob: Job) => {
+            setProfileJobs(prev => prev.map(j => j.id === updatedJob.id ? { ...j, ...updatedJob } : j));
+            setContextJobs?.((prev: Job[]) => prev.map(j => j.id === updatedJob.id ? { ...j, ...updatedJob } : j));
+            refreshData?.(true);
+            setEditingProfileJob(null);
+          }}
         />,
         document.body
       )}
@@ -2297,6 +2761,7 @@ export function ModernProfileView({
         user={isMe ? (appUser || profile) : profile}
       />
 
+      </div>
     </div>
   );
 }

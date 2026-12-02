@@ -46,6 +46,7 @@ import { isJobPoster, canUserPostAndInteract } from './lib/utils/roleUtils';
 import { JobCategoriesCard } from './components/features/missions/JobCategoriesCard';
 import { HomeServicesSection } from './components/features/services/HomeServicesSection';
 import { getJobCategory, isJobInCategory, isJobActive } from './lib/utils/jobCategoryUtils';
+import { isWithinDisplayWindow } from './lib/utils/formatDate';
 import { useMobileBackButton } from './lib/hooks/useMobileBackButton';
 
 declare global {
@@ -87,7 +88,7 @@ function App() {
     pendingEmailVerification, setPendingEmailVerification,
     posts, setPosts, jobs, setJobs, allUsers, connections, notifications, messages, reports,
     activeTab, setActiveTab, searchQuery, setSearchQuery,
-    canUseMessaging, canUseGroups, canUseNetwork,
+    canUseMessaging, canUseGroups, canUseNetwork, platformSettings,
     selectedProfile, setSelectedProfile, isEditingProfile, setIsEditingProfile,
     toasts, showNotifications, setShowNotifications, showAdmin, setShowAdmin,
     selectedChat, setSelectedChat,
@@ -195,25 +196,38 @@ function App() {
   const [isPostingJobPage, setIsPostingJobPage] = useState(false);
   const [selectedJobCategory, setSelectedJobCategory] = useState<string>('الكل');
 
+  // ⏱️ تصفية العناصر من الصفحة الرئيسية بناءً على مدة البقاء التي يحددها الأدمن لحظياً
+  const feedExpiryDays = platformSettings?.postExpiryDays || 0;
+  const applyExpiryToJobs = platformSettings?.postExpiryApplyToJobs !== false;
+
+  const homeActiveJobs = useMemo(() => {
+    if (feedExpiryDays <= 0 || !applyExpiryToJobs) return jobs;
+    return jobs.filter(j => isWithinDisplayWindow((j as any).created_at || j.postedAt, feedExpiryDays));
+  }, [jobs, feedExpiryDays, applyExpiryToJobs]);
+
   // ⚡ تغذية مدمجة ومفلترة ومخزنة مؤقتاً عبر useMemo لمنح سرعة فائقة 60FPS عند التنقل بين أقسام الوظائف
   const memoizedCombinedFeed = useMemo(() => {
+    const activePosts = feedExpiryDays > 0
+      ? posts.filter(p => isWithinDisplayWindow((p as any).created_at || p.timestamp, feedExpiryDays))
+      : posts;
+
     const filteredFeedJobs = selectedJobCategory === 'الكل'
-      ? jobs
-      : jobs.filter(j => isJobInCategory(j, selectedJobCategory));
+      ? homeActiveJobs
+      : homeActiveJobs.filter(j => isJobInCategory(j, selectedJobCategory));
 
     const feedPosts = selectedJobCategory === 'الكل'
-      ? posts
-      : (selectedJobCategory === 'أخبار' ? posts : []);
+      ? activePosts
+      : (selectedJobCategory === 'أخبار' ? activePosts : []);
 
     return [
       ...feedPosts.map(p => ({ ...p, feedType: 'post' as const })),
       ...filteredFeedJobs.map(j => ({ ...j, feedType: 'job' as const, timestamp: j.postedAt }))
     ].sort((a, b) => {
-      const dateA = a.timestamp?.toDate ? a.timestamp.toDate() : new Date();
-      const dateB = b.timestamp?.toDate ? b.timestamp.toDate() : new Date();
+      const dateA = a.timestamp?.toDate ? a.timestamp.toDate() : new Date(a.timestamp || 0);
+      const dateB = b.timestamp?.toDate ? b.timestamp.toDate() : new Date(b.timestamp || 0);
       return dateB.getTime() - dateA.getTime();
     });
-  }, [jobs, posts, selectedJobCategory]);
+  }, [homeActiveJobs, posts, selectedJobCategory, feedExpiryDays]);
 
   // 🚀 تقطيع شرائحي ذكي (Feed Windowing): رسم أول 10 عناصر ثم زيادة تدريجية 10 عناصر أثناء التمرير
   const [feedVisibleCount, setFeedVisibleCount] = useState<number>(10);
@@ -912,7 +926,7 @@ function App() {
     <div className="min-h-screen bg-[#f3f2ef] dark:bg-[#0d1117] text-slate-800 dark:text-slate-100 selection:bg-blue-100 dark:selection:bg-blue-900 font-sans transition-colors duration-500" dir="rtl">
       <IcyBackground />
 
-      {!showAdmin && !applyingJob && !isEditingApp && (
+      {!showAdmin && !applyingJob && !isEditingApp && activeTab !== 'profile' && (
         <Navbar
           activeTab={activeTab} setActiveTab={setActiveTab}
           searchQuery={searchQuery} setSearchQuery={setSearchQuery}
@@ -926,7 +940,7 @@ function App() {
         />
       )}
 
-      {!showAdmin && !applyingJob && !isEditingApp && !detailFeed && !isPublishingArticle && !showPostFormGlobal && !editingFeedPost && !editingFeedJob && activeTab !== 'post-job' && (
+      {!showAdmin && !applyingJob && !isEditingApp && !detailFeed && !isPublishingArticle && !showPostFormGlobal && !editingFeedPost && !editingFeedJob && activeTab !== 'post-job' && activeTab !== 'profile' && (
         <MobileNav
           activeTab={activeTab} setActiveTab={setActiveTab}
           showMobileMenu={showMobileMenu} setShowMobileMenu={setShowMobileMenu}
@@ -1138,11 +1152,11 @@ function App() {
 
                   {/* Smart Job Banner — only for seekers with profile data */}
                   <SmartJobBanner
-                    jobs={jobs}
+                    jobs={homeActiveJobs}
                     appUser={appUser}
                     onJobClick={(job) => {
-                      const idx = Math.max(0, jobs.findIndex(j => j.id === job.id));
-                      setDetailFeed({ type: 'job', items: jobs.length > 0 ? jobs : [job], initialIndex: idx });
+                      const idx = Math.max(0, homeActiveJobs.findIndex(j => j.id === job.id));
+                      setDetailFeed({ type: 'job', items: homeActiveJobs.length > 0 ? homeActiveJobs : [job], initialIndex: idx });
                     }}
                   />
 
@@ -1634,137 +1648,6 @@ function App() {
                 </motion.div>
               )}
 
-              {activeTab === 'profile' && (selectedProfile || appUser) && (() => {
-                const isViewingOwnProfile = !selectedProfile || selectedProfile.id === appUser?.id;
-                const activeProfileUser = isViewingOwnProfile ? appUser! : selectedProfile!;
-                const profileKey = activeProfileUser?.id || 'me';
-                return (
-                <motion.div
-                  key={`profile-view-${profileKey}`}
-                  initial={{ opacity: 0, x: -32, scale: 0.98 }}
-                  animate={{ opacity: 1, x: 0, scale: 1 }}
-                  exit={{ opacity: 0, x: 32, scale: 0.98 }}
-                  transition={{
-                    x: { type: 'spring', stiffness: 440, damping: 38, mass: 0.7 },
-                    opacity: { duration: 0.15 },
-                    scale: { duration: 0.15 },
-                  }}
-                  className="pb-safe-bottom px-1 md:px-0 will-change-transform transform-gpu"
-                >
-                  <Suspense fallback={<TabSkeleton />}>
-                    <ProfilePage
-                      key={`profile-page-${profileKey}`}
-                      profile={activeProfileUser}
-                      isMe={isViewingOwnProfile}
-                      isEditing={isEditingProfile}
-                      user={user || appUser}
-                      returnToJob={isViewingOwnProfile ? null : returnToJob}
-                      returnToServiceUser={isViewingOwnProfile ? null : returnToServiceUser}
-                      onReturnToJob={(job: any) => {
-                        setSelectedProfile(null);
-                        setActiveTab('jobs');
-                        setInitialJobForMissions(job);
-                        setReturnToJob(null);
-                      }}
-                      onBack={() => {
-                        if (returnToDetailFeed) {
-                          const prevTab = returnToDetailFeed.prevTab || 'home';
-                          const savedFeed = { type: returnToDetailFeed.type, items: returnToDetailFeed.items, initialIndex: returnToDetailFeed.initialIndex };
-                          setSelectedProfile(null);
-                          setActiveTab(prevTab);
-                          setDetailFeed(savedFeed);
-                          setReturnToDetailFeed(null);
-                        } else if (returnToJob) {
-                          setSelectedProfile(null);
-                          setActiveTab('jobs');
-                          setInitialJobForMissions(returnToJob);
-                          setReturnToJob(null);
-                        } else if (returnToApplications) {
-                          // 🔙 العودة لطلبات التوظيف (المُرسَلة أو الواردة) بالضبط
-                          const { subTab, appId } = returnToApplications;
-                          setSelectedProfile(null);
-                          setReturnToApplications(null);
-                          setActiveTab('jobs');
-                          setTimeout(() => {
-                            window.dispatchEvent(new CustomEvent('openJobsTab', { detail: 'requests' }));
-                            if (subTab === 'sent') {
-                              window.dispatchEvent(new CustomEvent('prolink_open_sent_applications', { detail: { appId } }));
-                            } else {
-                              window.dispatchEvent(new CustomEvent('prolink_open_incoming_applications', { detail: { appId } }));
-                            }
-                          }, 80);
-                        } else if (profileReturnTab === 'services') {
-                          // العودة لسوق الخدمات (تبويب مستقل) مع التمرير للشخص
-                          const targetId = returnToServiceUser?.id;
-                          setSelectedProfile(null);
-                          setProfileReturnTab('home');
-                          setReturnToServiceUser(null);
-                          setActiveTab('services');
-                          if (targetId) {
-                            setTimeout(() => {
-                              const el = document.getElementById(`service-provider-${targetId}`);
-                              if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                            }, 150);
-                          }
-                        } else if (profileReturnTab === 'home-services') {
-                          // العودة للرئيسية مع تحديد قسم سوق الخدمات والتمرير للشخص
-                          const targetId = returnToServiceUser?.id;
-                          setSelectedProfile(null);
-                          setProfileReturnTab('home');
-                          setReturnToServiceUser(null);
-                          setActiveTab('home');
-                          setSelectedJobCategory('services');
-                          if (targetId) {
-                            setTimeout(() => {
-                              const el = document.getElementById(`service-provider-${targetId}`);
-                              if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                            }, 150);
-                          }
-                        } else {
-                          setSelectedProfile(null);
-                          setActiveTab('home');
-                        }
-                      }}
-                      isConnected={connections.some(c =>
-                        c.status === 'accepted' &&
-                        ((c.requesterId === appUser?.id && c.recipientId === activeProfileUser?.id) ||
-                          (c.requesterId === activeProfileUser?.id && c.recipientId === appUser?.id))
-                      )}
-                      onSyncSignal={() => handleSyncSignal(activeProfileUser!)}
-                      handleRelocatePost={handleEchoPost}
-                      setRelocatingPost={setRelocatingPost}
-                      addToast={addToast}
-                      onLike={handleLike}
-                      onDislike={handleDislike}
-                      onAddComment={handleAddComment}
-                      setAppUser={(updated: any) => {
-                        setAppUser(updated as any);
-                        if (selectedProfile && selectedProfile.id === updated?.id) {
-                          setSelectedProfile(null);
-                        }
-                      }}
-                      onMessageClick={() => {
-                        setSelectedChat(activeProfileUser);
-                        setActiveTab('messages');
-                        setSelectedProfile(null);
-                      }}
-                      onCallClick={startCall}
-                      onGoToSettings={() => setActiveTab('settings')}
-                      onSave={async (updates: any) => {
-                        if (appUser) {
-                          const merged = { ...appUser, ...updates };
-                          setAppUser(merged as any);
-                          if (selectedProfile && selectedProfile.id === appUser.id) {
-                            setSelectedProfile(null);
-                          }
-                        }
-                      }}
-                    />
-                  </Suspense>
-                </motion.div>
-                );
-              })()}
-
               {/* ─── Settings Page ─── */}
               {activeTab === 'settings' && appUser && (
                 <motion.div
@@ -1841,6 +1724,133 @@ function App() {
             allUsers={allUsers}
           />
         )}
+      </AnimatePresence>
+
+      <AnimatePresence mode="wait">
+        {activeTab === 'profile' && (selectedProfile || appUser) && (() => {
+          const isViewingOwnProfile = !selectedProfile || selectedProfile.id === appUser?.id;
+          const activeProfileUser = isViewingOwnProfile ? appUser! : selectedProfile!;
+          const profileKey = activeProfileUser?.id || 'me';
+          return (
+            <motion.div
+              key={`profile-full-page-${profileKey}`}
+              initial={{ opacity: 0, scale: 0.94, y: 20 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 16 }}
+              transition={{ type: 'spring', stiffness: 380, damping: 32, mass: 0.75 }}
+              className="fixed inset-0 z-[120] overflow-y-auto overflow-x-hidden bg-slate-50 dark:bg-[#070b14] will-change-transform transform-gpu"
+              style={{ transformOrigin: 'top center', WebkitOverflowScrolling: 'touch' }}
+            >
+              <Suspense fallback={<TabSkeleton />}>
+                <ProfilePage
+                  key={`profile-page-${profileKey}`}
+                  profile={activeProfileUser}
+                  isMe={isViewingOwnProfile}
+                  isEditing={isEditingProfile}
+                  user={user || appUser}
+                  returnToJob={isViewingOwnProfile ? null : returnToJob}
+                  returnToServiceUser={isViewingOwnProfile ? null : returnToServiceUser}
+                  onReturnToJob={(job: any) => {
+                    setSelectedProfile(null);
+                    setActiveTab('jobs');
+                    setInitialJobForMissions(job);
+                    setReturnToJob(null);
+                  }}
+                  onBack={() => {
+                    if (returnToDetailFeed) {
+                      const prevTab = returnToDetailFeed.prevTab || 'home';
+                      const savedFeed = { type: returnToDetailFeed.type, items: returnToDetailFeed.items, initialIndex: returnToDetailFeed.initialIndex };
+                      setSelectedProfile(null);
+                      setActiveTab(prevTab);
+                      setDetailFeed(savedFeed);
+                      setReturnToDetailFeed(null);
+                    } else if (returnToJob) {
+                      setSelectedProfile(null);
+                      setActiveTab('jobs');
+                      setInitialJobForMissions(returnToJob);
+                      setReturnToJob(null);
+                    } else if (returnToApplications) {
+                      const { subTab, appId } = returnToApplications;
+                      setSelectedProfile(null);
+                      setReturnToApplications(null);
+                      setActiveTab('jobs');
+                      setTimeout(() => {
+                        window.dispatchEvent(new CustomEvent('openJobsTab', { detail: 'requests' }));
+                        if (subTab === 'sent') {
+                          window.dispatchEvent(new CustomEvent('prolink_open_sent_applications', { detail: { appId } }));
+                        } else {
+                          window.dispatchEvent(new CustomEvent('prolink_open_incoming_applications', { detail: { appId } }));
+                        }
+                      }, 80);
+                    } else if (profileReturnTab === 'services') {
+                      const targetId = returnToServiceUser?.id;
+                      setSelectedProfile(null);
+                      setProfileReturnTab('home');
+                      setReturnToServiceUser(null);
+                      setActiveTab('services');
+                      if (targetId) {
+                        setTimeout(() => {
+                          const el = document.getElementById(`service-provider-${targetId}`);
+                          if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        }, 150);
+                      }
+                    } else if (profileReturnTab === 'home-services') {
+                      const targetId = returnToServiceUser?.id;
+                      setSelectedProfile(null);
+                      setProfileReturnTab('home');
+                      setReturnToServiceUser(null);
+                      setActiveTab('home');
+                      setSelectedJobCategory('services');
+                      if (targetId) {
+                        setTimeout(() => {
+                          const el = document.getElementById(`service-provider-${targetId}`);
+                          if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        }, 150);
+                      }
+                    } else {
+                      setSelectedProfile(null);
+                      setActiveTab('home');
+                    }
+                  }}
+                  isConnected={connections.some(c =>
+                    c.status === 'accepted' &&
+                    ((c.requesterId === appUser?.id && c.recipientId === activeProfileUser?.id) ||
+                      (c.requesterId === activeProfileUser?.id && c.recipientId === appUser?.id))
+                  )}
+                  onSyncSignal={() => handleSyncSignal(activeProfileUser!)}
+                  handleRelocatePost={handleEchoPost}
+                  setRelocatingPost={setRelocatingPost}
+                  addToast={addToast}
+                  onLike={handleLike}
+                  onDislike={handleDislike}
+                  onAddComment={handleAddComment}
+                  setAppUser={(updated: any) => {
+                    setAppUser(updated as any);
+                    if (selectedProfile && selectedProfile.id === updated?.id) {
+                      setSelectedProfile(null);
+                    }
+                  }}
+                  onMessageClick={() => {
+                    setSelectedChat(activeProfileUser);
+                    setActiveTab('messages');
+                    setSelectedProfile(null);
+                  }}
+                  onCallClick={startCall}
+                  onGoToSettings={() => setActiveTab('settings')}
+                  onSave={async (updates: any) => {
+                    if (appUser) {
+                      const merged = { ...appUser, ...updates };
+                      setAppUser(merged as any);
+                      if (selectedProfile && selectedProfile.id === appUser.id) {
+                        setSelectedProfile(null);
+                      }
+                    }
+                  }}
+                />
+              </Suspense>
+            </motion.div>
+          );
+        })()}
       </AnimatePresence>
 
       <AnimatePresence mode="wait">
