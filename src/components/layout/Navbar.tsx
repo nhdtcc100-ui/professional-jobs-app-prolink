@@ -115,24 +115,24 @@ export const Navbar: React.FC<NavbarProps> = ({
             onPointerDown={() => { setActiveTab('home'); setSearchQuery(''); setShowNotifications(false); }}
             onClick={(e) => { e?.preventDefault(); setActiveTab('home'); setSearchQuery(''); }}
           />
-          
+
           {/* Network Tab with Red Unread Badge */}
           {canUseNetwork && (
-          <div className="relative h-full flex items-center">
-            <NavbarItem
-              icon={<Users size={22} />}
-              label="شبكتي"
-              active={activeTab === 'network'}
-              onPointerDown={() => { setActiveTab('network'); setShowNotifications(false); }}
-              onMouseEnter={() => preloadTab('network')}
-              onClick={(e) => { e?.preventDefault(); setActiveTab('network'); }}
-            />
-            {pendingRequestsCount > 0 && (
-              <span className="absolute top-3.5 right-1 min-w-[16px] h-4 px-1 bg-red-600 text-white font-black text-[9px] rounded-full animate-bounce pointer-events-none flex items-center justify-center border border-white dark:border-slate-800 shadow-md">
-                {pendingRequestsCount > 9 ? '9+' : pendingRequestsCount}
-              </span>
-            )}
-          </div>
+            <div className="relative h-full flex items-center">
+              <NavbarItem
+                icon={<Users size={22} />}
+                label="شبكتي"
+                active={activeTab === 'network'}
+                onPointerDown={() => { setActiveTab('network'); setShowNotifications(false); }}
+                onMouseEnter={() => preloadTab('network')}
+                onClick={(e) => { e?.preventDefault(); setActiveTab('network'); }}
+              />
+              {pendingRequestsCount > 0 && (
+                <span className="absolute top-3.5 right-1 min-w-[16px] h-4 px-1 bg-red-600 text-white font-black text-[9px] rounded-full animate-bounce pointer-events-none flex items-center justify-center border border-white dark:border-slate-800 shadow-md">
+                  {pendingRequestsCount > 9 ? '9+' : pendingRequestsCount}
+                </span>
+              )}
+            </div>
           )}
 
           <NavbarItem
@@ -170,7 +170,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             onMouseEnter={() => preloadTab('news')}
             onClick={(e) => { e?.preventDefault(); setActiveTab('news'); }}
           />
-          
+
           {/* Messages Tab with Red Unread Badge - admin-only until messaging is opened */}
           {!isGuestMode && appUser && canUseMessaging && (
             <div className="relative h-full flex items-center overflow-visible z-20">
@@ -350,11 +350,10 @@ export const Navbar: React.FC<NavbarProps> = ({
                     setShowNotifications(!showNotifications);
                   }}
                   aria-label="الإشعارات"
-                  className={`p-2.5 rounded-2xl transition-all border active:scale-90 cursor-pointer ${
-                    showNotifications
-                      ? 'bg-blue-50 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400 border-blue-200 dark:border-blue-700/60 shadow-xs'
-                      : 'bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 border-slate-100/80 dark:border-slate-700/60'
-                  }`}
+                  className={`p-2.5 rounded-2xl transition-all border active:scale-90 cursor-pointer ${showNotifications
+                    ? 'bg-blue-50 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400 border-blue-200 dark:border-blue-700/60 shadow-xs'
+                    : 'bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 border-slate-100/80 dark:border-slate-700/60'
+                    }`}
                 >
                   <Bell size={18} />
                 </button>

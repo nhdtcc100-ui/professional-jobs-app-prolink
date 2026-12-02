@@ -318,7 +318,7 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onBack, appUser, initialTa
   ═══════════════════════════════════════════════════════════ */
   return (
     <div
-      className="w-full max-w-5xl mx-auto px-[clamp(0.75rem,3vw,1.5rem)] py-[clamp(0.75rem,2.5vw,1.75rem)] space-y-[clamp(1rem,2.5vw,1.5rem)]"
+      className="w-full max-w-5xl mx-auto px-[clamp(0.75rem,3vw,1.5rem)] pt-2 sm:pt-4 pb-[clamp(0.75rem,2.5vw,1.75rem)] space-y-[clamp(0.85rem,2.2vw,1.35rem)]"
       style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + var(--bottomnav-h, 88px) + 1rem)' }}
       dir="rtl"
     >
@@ -349,39 +349,46 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onBack, appUser, initialTa
           </p>
         </div>
       ) : (
-        <div className="relative p-3.5 sm:p-5 rounded-[1.75rem] bg-white dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-800 overflow-hidden shadow-[0_14px_38px_rgba(10,102,194,0.1)] dark:shadow-[0_16px_44px_rgba(0,0,0,0.6)] diwani-neon-card diwani-neon-card--compact transition-colors">
-          <div className="absolute inset-0 bg-gradient-to-br from-blue-50/75 via-transparent to-sky-50/50 dark:from-[#0a66c2]/15 dark:via-transparent dark:to-sky-500/10 pointer-events-none" />
-          <div className="absolute -left-10 -bottom-10 w-44 h-44 bg-blue-500/10 dark:bg-sky-400/10 rounded-full blur-2xl pointer-events-none" />
+        <div className="relative rounded-[1.75rem] bg-white dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-800 overflow-hidden shadow-[0_14px_38px_rgba(10,102,194,0.1)] dark:shadow-[0_16px_44px_rgba(0,0,0,0.6)] diwani-neon-card diwani-neon-card--compact transition-colors">
+          {/* غلاف علوي مدمج بألوان الرئيسية والثيم (أسلوب فيسبوك / إنستغرام) */}
+          <div className="relative h-16 sm:h-20 w-full bg-gradient-to-l from-blue-600/20 via-blue-100/75 to-sky-100/70 dark:from-[#0a66c2]/35 dark:via-slate-800/80 dark:to-sky-900/35 border-b border-blue-200/50 dark:border-slate-800/80 overflow-hidden pointer-events-none">
+            <div className="absolute -right-8 -top-8 w-36 h-36 bg-blue-500/15 dark:bg-sky-400/15 rounded-full blur-2xl" />
+            <div className="absolute -left-10 -bottom-10 w-44 h-44 bg-sky-400/15 dark:bg-blue-500/15 rounded-full blur-2xl" />
+          </div>
 
-          {onBack && (
-            <button
-              onClick={onBack}
-              className="absolute top-3 left-3 z-20 flex items-center gap-1 px-2.5 py-1 bg-slate-100/90 dark:bg-slate-800/90 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200/70 dark:border-slate-700 rounded-xl text-[11px] font-black text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
-            >
-              <ArrowRight size={13} />
-              العودة
-            </button>
-          )}
+          <div className="relative z-10 px-4 pb-4 sm:px-6 sm:pb-5">
+            {/* الشعار المكبّر يصعد في مقدمة الكارد فوق خط الغلاف بدون أي مسافة فارغة */}
+            <div className="-mt-12 sm:-mt-14 flex justify-center">
+              <motion.div
+                initial={{ opacity: 0, scale: 0.55, rotateY: -90 }}
+                animate={{ opacity: 1, scale: 1, rotateY: 0 }}
+                transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+                className="shrink-0"
+                style={{ perspective: '800px' }}
+              >
+                <BrandLogo3D size="xl" floating className="!w-24 !h-24 sm:!w-28 sm:!h-28 scale-110" />
+              </motion.div>
+            </div>
 
-          <div className="relative z-10 flex flex-col items-center text-center gap-2">
-            {/* الشعار المكبّر في الأعلى فوق جميع النصوص */}
-            <motion.div
-              initial={{ opacity: 0, scale: 0.55, rotateY: -90 }}
-              animate={{ opacity: 1, scale: 1, rotateY: 0 }}
-              transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-              className="shrink-0"
-              style={{ perspective: '800px' }}
-            >
-              <BrandLogo3D size="xl" floating className="!w-24 !h-24 sm:!w-28 sm:!h-28" />
-            </motion.div>
-
-            {/* النصوص المدمجة أسفل الشعار مع الحفاظ على صغر حجم الكارد */}
-            <div className="w-full space-y-1.5">
+            {/* صف الشارة وزر العودة أسفل الشعار بالجانب */}
+            <div className={`flex items-center gap-2 -mt-1 mb-2 ${onBack ? 'justify-between' : 'justify-center'}`}>
               <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/60 border border-blue-200/80 dark:border-blue-800/60 text-[11px] font-black text-[#0a66c2] dark:text-sky-300 shadow-xs">
                 <Sparkles size={12} className="text-[#0a66c2] dark:text-sky-400 animate-pulse" />
                 عمل
               </div>
+              {onBack && (
+                <button
+                  onClick={onBack}
+                  className="flex items-center gap-1 px-3 py-1 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200/70 dark:border-slate-700 rounded-xl text-[11px] font-black text-slate-700 dark:text-slate-200 transition-colors cursor-pointer shrink-0 active:scale-95"
+                >
+                  <ArrowRight size={13} />
+                  العودة
+                </button>
+              )}
+            </div>
 
+            {/* النصوص المدمجة أسفل الشعار وصف الإجراءات */}
+            <div className="w-full text-center space-y-1.5">
               <h1 className="text-lg sm:text-2xl font-black tracking-tight leading-tight text-slate-900 dark:text-white">
                 عمل — التوظيف الذكي
               </h1>

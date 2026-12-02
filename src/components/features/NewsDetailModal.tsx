@@ -44,7 +44,7 @@ export default function NewsDetailModal({ item, appUser, onClose, onNavigateHome
     try {
       const fullContent = item.content || item.description || '';
       const cleanContent = fullContent.replace(/<[^>]*>?/gm, '').trim();
-      
+
       const { error } = await (supabase.from('posts') as any).insert([{
         author_id: appUser.id,
         author_name: appUser.name,
@@ -79,7 +79,7 @@ export default function NewsDetailModal({ item, appUser, onClose, onNavigateHome
     >
       <div className="flex flex-col w-full h-full max-w-4xl mx-auto overflow-hidden">
         {/* Header */}
-        <div className="p-4 sm:p-5 border-b border-white/10 flex items-center justify-between bg-gradient-to-r from-blue-600 to-indigo-700 text-white" style={{paddingTop: 'max(env(safe-area-inset-top, 0px), 20px)'}}>
+        <div className="p-4 sm:p-5 border-b border-white/10 flex items-center justify-between bg-gradient-to-r from-blue-600 to-indigo-700 text-white" style={{ paddingTop: 'max(env(safe-area-inset-top, 0px), 20px)' }}>
           <div className="flex items-center gap-2 sm:gap-3">
             <button
               onClick={onClose}
@@ -110,8 +110,8 @@ export default function NewsDetailModal({ item, appUser, onClose, onNavigateHome
             {/* Image — show app placeholder if no thumbnail */}
             <div className="relative group">
               <div className="absolute inset-0 bg-blue-600/20 blur-3xl opacity-0 group-hover:opacity-100 transition-opacity rounded-full" />
-              <img 
-                src={newsService.proxyImage(item.thumbnail || DEFAULT_NEWS_PLACEHOLDER)} 
+              <img
+                src={newsService.proxyImage(item.thumbnail || DEFAULT_NEWS_PLACEHOLDER)}
                 alt={item.title}
                 className="relative w-full h-auto max-h-[400px] object-cover rounded-[2rem] shadow-2xl border border-white/10"
                 onError={handleImageError}
@@ -157,9 +157,9 @@ export default function NewsDetailModal({ item, appUser, onClose, onNavigateHome
                   <p className="font-black text-slate-800 dark:text-white">{item.source}</p>
                 </div>
               </div>
-              <a 
-                href={item.link} 
-                target="_blank" 
+              <a
+                href={item.link}
+                target="_blank"
                 rel="noopener noreferrer"
                 className="flex items-center gap-2 px-6 py-3 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-xl font-black text-xs border border-slate-200 dark:border-slate-700 hover:border-blue-500 transition-all shadow-sm group"
               >
@@ -173,12 +173,12 @@ export default function NewsDetailModal({ item, appUser, onClose, onNavigateHome
         {/* Footer Actions */}
         <div className="p-6 border-t border-white/10 bg-gradient-to-l from-blue-600 to-indigo-700 flex flex-col sm:flex-row items-center justify-between gap-4">
           <div className="flex items-center gap-2">
-            <button 
+            <button
               className="w-12 h-12 rounded-2xl bg-white/20 backdrop-blur-md border border-white/20 flex items-center justify-center text-white transition-all shadow-sm"
             >
               <RefreshCw size={20} />
             </button>
-            <button 
+            <button
               className="w-12 h-12 rounded-2xl bg-white/20 backdrop-blur-md border border-white/20 flex items-center justify-center text-white transition-all shadow-sm"
             >
               <Share2 size={20} />
@@ -188,7 +188,7 @@ export default function NewsDetailModal({ item, appUser, onClose, onNavigateHome
           {canUserPostAndInteract(appUser) && (
             <div className="flex items-center gap-3 w-full sm:w-auto">
               {showPostEditor && (
-                <input 
+                <input
                   type="text"
                   placeholder="أضف تعليقك..."
                   value={postComment}
@@ -196,14 +196,13 @@ export default function NewsDetailModal({ item, appUser, onClose, onNavigateHome
                   className="flex-1 sm:w-64 bg-white/20 backdrop-blur-md border border-white/20 text-white placeholder:text-blue-100 rounded-2xl px-5 py-3 text-xs outline-none focus:bg-white/30"
                 />
               )}
-              <button 
+              <button
                 onClick={handleShareAsPost}
                 disabled={isPosting || postSuccess}
-                className={`flex-1 sm:w-auto px-8 py-3 rounded-2xl font-black text-xs flex items-center justify-center gap-2 transition-all shadow-xl ${
-                  postSuccess 
-                    ? 'bg-emerald-500 text-white' 
-                    : 'bg-white text-blue-600 hover:bg-blue-50 shadow-blue-500/20'
-                }`}
+                className={`flex-1 sm:w-auto px-8 py-3 rounded-2xl font-black text-xs flex items-center justify-center gap-2 transition-all shadow-xl ${postSuccess
+                  ? 'bg-emerald-500 text-white'
+                  : 'bg-white text-blue-600 hover:bg-blue-50 shadow-blue-500/20'
+                  }`}
               >
                 {postSuccess ? (
                   <span key="success" className="flex items-center gap-2">
