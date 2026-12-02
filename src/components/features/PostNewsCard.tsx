@@ -353,7 +353,7 @@ export function PostNewsCard({ post, delay = 0, onClick, onAuthorClick, allUsers
             ) : (
               <div className="space-y-2">
                 {post.content && (
-                  <p className="text-sm font-bold text-slate-800 dark:text-slate-100 leading-relaxed whitespace-pre-line break-words px-1">
+                  <p className="text-sm font-bold text-slate-800 dark:text-slate-100 leading-relaxed whitespace-pre-line break-words px-1 text-justify [text-justify:inter-word] [text-align-last:start]">
                     {post.content}
                   </p>
                 )}
@@ -505,7 +505,7 @@ export function PostNewsCard({ post, delay = 0, onClick, onAuthorClick, allUsers
                         {articleTitle}
                       </h3>
                       
-                      <p className="text-xs text-slate-600 dark:text-slate-300 mt-2 line-clamp-2 leading-relaxed font-normal">
+                      <p className="text-xs text-slate-600 dark:text-slate-300 mt-2 line-clamp-2 leading-relaxed font-normal text-justify [text-justify:inter-word] [text-align-last:start]">
                         {articleExcerpt}
                       </p>
 

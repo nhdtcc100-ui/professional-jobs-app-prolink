@@ -449,7 +449,7 @@ export default function PostDetailModal({
                 {/* Text Content */}
                 <FormattedText 
                    text={post.content} 
-                   className="text-base sm:text-lg text-black dark:text-slate-100 leading-relaxed font-bold whitespace-pre-wrap" 
+                   className="text-base sm:text-lg text-black dark:text-slate-100 leading-[1.95] font-bold whitespace-pre-wrap text-justify [text-justify:inter-word] [text-align-last:start]" 
                 />
 
                 {/* Media */}

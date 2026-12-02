@@ -197,7 +197,8 @@ export const BilingualSmartText: React.FC<{
   text: string;
   className?: string;
   paragraphClassName?: string;
-}> = ({ text, className = 'space-y-3', paragraphClassName = '' }) => {
+  justify?: boolean;
+}> = ({ text, className = 'space-y-3', paragraphClassName = '', justify = false }) => {
   if (!text) return null;
 
   const segments = splitBilingualText(text);
@@ -210,7 +211,11 @@ export const BilingualSmartText: React.FC<{
         <p
           key={segment.id}
           dir={segment.dir}
-          className={`leading-relaxed text-sm md:text-base ${segment.align} ${
+          className={`leading-relaxed text-sm md:text-base ${
+            justify
+              ? 'text-justify [text-justify:inter-word] [text-align-last:start]'
+              : segment.align
+          } ${
             segment.isArabic
               ? 'font-medium text-slate-700 dark:text-slate-200 font-arabic'
               : 'font-normal text-slate-800 dark:text-slate-100 font-sans tracking-wide'
