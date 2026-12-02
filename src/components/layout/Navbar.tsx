@@ -100,9 +100,8 @@ export const Navbar: React.FC<NavbarProps> = ({
             >
               <div className="flex items-baseline gap-1">
                 <span className="text-xl font-black text-slate-900 dark:text-white leading-none tracking-tighter" style={{ fontFamily: 'Arial, sans-serif' }}>عمل</span>
-                <span className="text-sm font-black text-blue-600 dark:text-blue-400 leading-none tracking-tight">أولاً</span>
               </div>
-              <p className="text-[7px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-[0.25em] mt-0.5">منصة عمل أولاً</p>
+              <p className="text-[8px] font-black text-blue-600 dark:text-blue-400 tracking-wide mt-0.5">الشبكة المهنية والوظائف</p>
             </button>
           </div>
         </div>

@@ -348,7 +348,7 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({ appUser, addToast,
       </div>
 
       <div className="relative z-20 m-6 p-6 rounded-3xl border border-white/5 bg-black/40 backdrop-blur-2xl flex items-center justify-between">
-        <p className="text-[9px] font-black text-slate-500 uppercase tracking-[0.4em]">ProLink Bio-Terminal v2.0 • Encryption Active</p>
+        <p className="text-[9px] font-black text-slate-500 uppercase tracking-[0.4em]">عمل Bio-Terminal v2.0 • Encryption Active</p>
         <div className="hidden md:flex gap-6 text-[9px] font-black text-slate-600 uppercase tracking-widest">
            <span>Network: Optimal</span>
            <span>Latency: 12ms</span>

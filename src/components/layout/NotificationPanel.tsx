@@ -213,7 +213,7 @@ function getNotificationDisplay(n: AppNotification, sender: AppUser | null) {
   const senderName = rawSender || (
     isApplicantToEmployer ? 'متقدم للوظيفة' :
     isEmployerToSeeker ? 'جهة التوظيف' :
-    isRole ? 'إدارة ProLink' : 'عضو في المنصة'
+    isRole ? 'إدارة عمل' : 'عضو في المنصة'
   );
 
   const senderAvatar = sender?.avatar || (sender as any)?.avatar_url || n.fromAvatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(senderName)}&background=0284c7&color=fff`;
@@ -328,7 +328,7 @@ function getNotificationDisplay(n: AppNotification, sender: AppUser | null) {
       headline = 'تنبيه مهني جديد 🔔';
       bodyText = (n.message && n.message !== 'خبر' && n.message !== 'إشعار جديد') 
         ? n.message 
-        : 'لديك نشاط مهني جديد بانتظار مراجعتك في منصة ProLink.';
+        : 'لديك نشاط مهني جديد بانتظار مراجعتك في عمل.';
       break;
   }
 

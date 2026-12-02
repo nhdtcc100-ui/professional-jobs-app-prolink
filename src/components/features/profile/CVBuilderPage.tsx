@@ -336,7 +336,7 @@ export const CVBuilderPage: React.FC<CVBuilderPageProps> = ({
 
   const handleShareWhatsApp = () => {
     const summary = [
-      `📄 *السيرة الذاتية المهنية (ATS) المعتمدة - ProLink*`,
+      `📄 *السيرة الذاتية المهنية (ATS) المعتمدة - عمل*`,
       `👤 *الاسم:* ${fullName}`,
       `💼 *المسمى المهني:* ${title}`,
       location ? `📍 *الموقع:* ${location}` : '',
@@ -506,7 +506,7 @@ export const CVBuilderPage: React.FC<CVBuilderPageProps> = ({
       </header>
 
       {/* ── Main Workspace: Split View on Desktop ── */}
-      <main className="max-w-7xl mx-auto w-full p-3 sm:p-6 flex-1 grid grid-cols-1 lg:grid-cols-12 gap-6 print:block print:p-0 print:m-0 print:max-w-none">
+      <main className="max-w-7xl mx-auto w-full p-3 sm:p-6 pb-44 md:pb-8 flex-1 grid grid-cols-1 lg:grid-cols-12 gap-6 print:block print:p-0 print:m-0 print:max-w-none">
         {/* ── Left / Editor Column (Hidden on mobile if preview tab is active) ── */}
         <div className={`lg:col-span-6 space-y-5 print:hidden cv-editor-column ${activeView === 'preview' ? 'hidden lg:block' : 'block'}`}>
           {/* Card: Personal Info */}
@@ -977,7 +977,7 @@ export const CVBuilderPage: React.FC<CVBuilderPageProps> = ({
                 )}
                 <span className="inline-flex items-center gap-1 text-emerald-800 font-bold">
                   <CheckCircle2 size={11} />
-                  <span>عضو موثق في ProLink</span>
+                  <span>عضو موثق في عمل</span>
                 </span>
               </div>
             </div>
@@ -1079,16 +1079,16 @@ export const CVBuilderPage: React.FC<CVBuilderPageProps> = ({
 
             {/* ATS Certification Footnote */}
             <div className={`printable-section ${densityStyles.footerText} border-t border-slate-200 flex items-center justify-between text-slate-500 font-bold`}>
-              <span>تم إنشاء هذه السيرة وتوثيقها عبر منصة ProLink المهنية</span>
+              <span>تم إنشاء هذه السيرة وتوثيقها عبر عمل</span>
               <span>ATS Compliant Resume • Verified Professional</span>
             </div>
           </div>
         </div>
       </main>
 
-      {/* Floating Save Button on Mobile Editor View */}
+      {/* Floating Save Button on Mobile Editor View — elevated above MobileNav */}
       {activeView === 'editor' && (
-        <div className="sm:hidden fixed bottom-4 left-4 right-4 z-40 print:hidden pointer-events-auto">
+        <div className="md:hidden fixed bottom-[calc(5.85rem+env(safe-area-inset-bottom,0px))] left-4 right-4 z-[125] print:hidden pointer-events-auto">
           <button
             type="button"
             onClick={handleExportToAllJobs}

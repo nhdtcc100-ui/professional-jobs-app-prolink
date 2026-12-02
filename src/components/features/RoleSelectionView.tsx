@@ -323,7 +323,7 @@ export const RoleSelectionView: React.FC<RoleSelectionViewProps> = ({ selectRole
             )}
 
             <h1 className="text-2xl sm:text-3xl font-black text-white leading-tight mb-1.5">
-              أهلاً بك في منصة عمل أولاً 👋
+              أهلاً بك في عمل 👋
             </h1>
             <p className="text-slate-400 text-xs sm:text-sm font-bold leading-relaxed">
               أدخل اسمك واختر نوع حسابك للدخول، ويمكنك تعديل باقي التفاصيل لاحقاً من ملفك الشخصي.

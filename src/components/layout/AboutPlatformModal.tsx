@@ -43,7 +43,7 @@ export const AboutPlatformModal: React.FC<AboutPlatformModalProps> = ({ show, on
               <img 
                 src="https://images.unsplash.com/photo-1522071820081-009f0129c71c?w=1200&q=80" 
                 className="w-full h-full object-cover" 
-                alt="ProLink Platform" 
+                alt="عمل" 
               />
               <div className="absolute inset-0 bg-gradient-to-t from-white dark:from-slate-900 via-slate-900/40 to-transparent" />
               
@@ -59,7 +59,7 @@ export const AboutPlatformModal: React.FC<AboutPlatformModalProps> = ({ show, on
                   <div className="w-12 h-12 bg-blue-600 rounded-2xl flex items-center justify-center text-white shadow-xl shadow-blue-500/20">
                     <Rocket size={24} />
                   </div>
-                  <h2 className="text-3xl md:text-4xl font-black text-slate-800 dark:text-white tracking-tighter">عن منصة عمل أولاً</h2>
+                  <h2 className="text-3xl md:text-4xl font-black text-slate-800 dark:text-white tracking-tighter">عن عمل</h2>
                 </div>
                 <p className="text-blue-600 dark:text-blue-400 font-black text-sm uppercase tracking-widest mr-1">المستقبل المهني الرقمي يبدأ من هنا</p>
               </div>
@@ -77,7 +77,7 @@ export const AboutPlatformModal: React.FC<AboutPlatformModalProps> = ({ show, on
                   <h3 className="text-xl font-black text-slate-800 dark:text-white">من نحن؟</h3>
                 </div>
                 <p className="text-slate-600 dark:text-slate-400 leading-relaxed font-medium">
-                  نحن ProLink، المنظومة المهنية الرقمية الأولى والمتكاملة في العراق. انطلقت رؤيتنا لسد الفجوة بين الكفاءات العراقية الصاعدة وبين كبرى الشركات والمؤسسات. نحن لسنا مجرد تطبيق للتوظيف، بل نحن "موطنك المهني" الذي يرافقك من أول خطوة في تعلم مهارة جديدة، وحتى قيادة فريقك الخاص.
+                  نحن عمل، المنظومة المهنية الرقمية المتكاملة في العراق. انطلقت رؤيتنا لسد الفجوة بين الكفاءات العراقية الصاعدة وبين كبرى الشركات والمؤسسات. نحن لسنا مجرد تطبيق للتوظيف، بل نحن "موطنك المهني" الذي يرافقك من أول خطوة في تعلم مهارة جديدة، وحتى قيادة فريقك الخاص.
                 </p>
               </section>
 

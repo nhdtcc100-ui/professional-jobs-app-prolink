@@ -42,9 +42,9 @@ export const PermissionDeniedModal: React.FC<PermissionDeniedModalProps> = ({
   const label = labels[permissionType];
 
   const settingsPath = isIOS
-    ? `الإعدادات ← الخصوصية ← ${label.ar} ← ProLink`
+    ? `الإعدادات ← الخصوصية ← ${label.ar} ← عمل`
     : isAndroid
-    ? `الإعدادات ← التطبيقات ← ProLink ← الأذونات`
+    ? `الإعدادات ← التطبيقات ← عمل ← الأذونات`
     : `إعدادات المتصفح ← الأذونات`;
 
   const openSettings = () => {

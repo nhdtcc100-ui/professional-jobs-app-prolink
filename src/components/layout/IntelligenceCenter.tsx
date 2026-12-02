@@ -116,7 +116,7 @@ export const IntelligenceCenter: React.FC<IntelligenceCenterProps> = ({
             )}
 
             <div className="pt-3 border-t border-slate-100 dark:border-slate-800/60 text-center">
-              <p className="text-[9px] text-slate-400 font-black tracking-widest uppercase">منصة عمل • 2026</p>
+              <p className="text-[9px] text-slate-400 font-black tracking-widest uppercase">عمل • 2026</p>
             </div>
           </div>
         </GlassCard>

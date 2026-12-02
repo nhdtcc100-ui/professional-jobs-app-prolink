@@ -192,7 +192,7 @@ function generateMockPosts(mockUsers: AppUser[]): Post[] {
       authorId: user.id,
       authorName: user.name,
       authorAvatar: user.avatar,
-      authorTitle: user.title || 'مستخدم منصة عمل',
+      authorTitle: user.title || 'مستخدم عمل',
       content,
       likesCount,
       dislikesCount: 0,
@@ -280,7 +280,7 @@ function generateMockNews(): NewsItem[] {
       pubDate: new Date(Date.now() - hoursAgo * 3600000).toISOString(),
       content: `${title}. يأتي هذا في إطار التطورات الاقتصادية والمهنية المتسارعة التي تشهدها المنطقة، مع تركيز متزايد على الرقمنة والمهارات الحديثة وتطوير الكوادر الشابة بما يلائم متطلبات السوق الإقليمي والدولي.`,
       description: `${title}. استعراض لأهم التطورات والفرص الواعدة في السوق المحلي.`,
-      author: 'فريق تحرير منصة عمل',
+      author: 'فريق تحرير عمل',
       thumbnail: 'https://images.unsplash.com/photo-1504384308090-c894fdcc538d?w=800&auto=format&fit=crop&q=80',
       source: 'شبكة الأخبار المهنية',
       region: 'iraq',
@@ -303,7 +303,7 @@ function generateMockMessages(currentUserId: string, mockUsers: AppUser[]): any[
       'مرحباً، اطلعت على ملفك المهني المتميز ونود دعوتك لإجراء مقابلة عمل لوظيفة تناسب خبراتك.',
       'السلام عليكم أخي الكريم، هل أنت متاح حالياً لمشروع عمل حر قصير الأمد؟',
       'شكراً لتواصلك، سنقوم بمراجعة سيرتك الذاتية والرد عليك خلال 48 ساعة بإذن الله.',
-      'أهلاً بك، سعداء بالتواصل معك عبر منصة عمل. نتمنى لك التوفيق الدائم!',
+      'أهلاً بك، سعداء بالتواصل معك عبر عمل. نتمنى لك التوفيق الدائم!',
       'مرحباً، تم قبول طلب انضمامك للشبكة، نتطلع لفرص تعاون مشتركة ومثمرة.'
     ];
 

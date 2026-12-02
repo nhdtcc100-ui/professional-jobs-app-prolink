@@ -712,7 +712,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
                       <div className="flex justify-center mb-2">
                         <BrandLogo3D size="md" floating />
                       </div>
-                      <h3 className="font-black text-slate-900 dark:text-white text-sm">أهلاً بك في منصة عمل</h3>
+                      <h3 className="font-black text-slate-900 dark:text-white text-sm">أهلاً بك في عمل</h3>
                       <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5 leading-relaxed">
                         سجّل الدخول للتواصل مع المهنيين والتقديم على الوظائف.
                       </p>
@@ -730,58 +730,89 @@ export const MobileNav: React.FC<MobileNavProps> = ({
                   )}
                 </div>
 
-                {/* ── 2. Navigation Items: Staggered Entrance + Side-Pill Indicator ── */}
-                <nav className="relative z-10 flex-1 overflow-y-auto p-3 space-y-1 no-scrollbar">
-                  {drawerItems.map((it) => {
-                    const Icon = it.icon;
-                    const isCurrent = currentDrawerTab === it.id;
-                    return (
-                      <motion.button
-                        key={it.id}
-                        variants={itemVariants}
-                        type="button"
-                        onPointerDown={() => {
-                          it.preload?.();
-                          safeVibrate(6);
-                        }}
-                        onPointerEnter={() => setHoverTab(it.id)}
-                        onPointerLeave={() => setHoverTab(null)}
-                        onClick={(e) => {
-                          // ⚡ Urgent — no startTransition so drawer items navigate immediately
-                          it.onClick(e);
-                          setShowMobileMenu(false);
-                        }}
-                        whileTap={{ scale: 0.96 }}
-                        className="relative w-full flex items-center gap-3 px-3 py-2.5 rounded-2xl text-right cursor-pointer select-none transition-colors border-0 bg-transparent focus:outline-none"
-                      >
-                        {/* Sliding Active Pill (Glassy V5 spring) */}
-                        {isCurrent && (
-                          <motion.span
-                            layoutId="side-pill"
-                            className="absolute inset-0 rounded-2xl bg-white/70 dark:bg-white/10 shadow-xs border border-white/50 dark:border-white/10"
-                            transition={{ type: 'spring', stiffness: 500, damping: 36 }}
+                {/* ── 2. Navigation Items + Adaptive Empty-Space Logo ── */}
+                {(() => {
+                  const isCrowdedSidebar = Boolean(appUser?.isAdmin) || drawerItems.length >= 10;
+                  const sidebarLogoSize =
+                    drawerItems.length <= 5 ? 'xl' :
+                    drawerItems.length <= 7 ? 'hero' : 'md';
+                  const stagePaddingClass =
+                    drawerItems.length <= 5 ? 'min-h-[144px] py-4' :
+                    drawerItems.length <= 7 ? 'min-h-[116px] py-3' : 'min-h-[76px] py-2';
+
+                  return (
+                    <div className="relative z-10 flex-1 overflow-y-auto p-3 flex flex-col no-scrollbar">
+                      <nav className="space-y-1 shrink-0">
+                        {drawerItems.map((it) => {
+                          const Icon = it.icon;
+                          const isCurrent = currentDrawerTab === it.id;
+                          const useCompactBrandIcon = isCrowdedSidebar && it.id === 'about';
+                          return (
+                            <motion.button
+                              key={it.id}
+                              variants={itemVariants}
+                              type="button"
+                              onPointerDown={() => {
+                                it.preload?.();
+                                safeVibrate(6);
+                              }}
+                              onPointerEnter={() => setHoverTab(it.id)}
+                              onPointerLeave={() => setHoverTab(null)}
+                              onClick={(e) => {
+                                // ⚡ Urgent — no startTransition so drawer items navigate immediately
+                                it.onClick(e);
+                                setShowMobileMenu(false);
+                              }}
+                              whileTap={{ scale: 0.96 }}
+                              className="relative w-full flex items-center gap-3 px-3 py-2.5 rounded-2xl text-right cursor-pointer select-none transition-colors border-0 bg-transparent focus:outline-none"
+                            >
+                              {/* Sliding Active Pill (Glassy V5 spring) */}
+                              {isCurrent && (
+                                <motion.span
+                                  layoutId="side-pill"
+                                  className="absolute inset-0 rounded-2xl bg-white/70 dark:bg-white/10 shadow-xs border border-white/50 dark:border-white/10"
+                                  transition={{ type: 'spring', stiffness: 500, damping: 36 }}
+                                />
+                              )}
+                              <div className={`relative p-2 rounded-xl bg-slate-100/60 dark:bg-slate-800/60 ${it.color} shrink-0 flex items-center justify-center`}>
+                                {useCompactBrandIcon ? <BrandLogo3D size="xs" /> : <Icon size={18} />}
+                              </div>
+                              <span className="relative font-black text-xs sm:text-sm text-slate-800 dark:text-slate-100 flex-1 truncate">
+                                {it.label}
+                              </span>
+                              {it.badge && (
+                                <span className="relative mr-auto text-[9.5px] font-black px-2 py-0.5 rounded-full bg-red-500 text-white shadow-xs shrink-0">
+                                  {it.badge}
+                                </span>
+                              )}
+                            </motion.button>
+                          );
+                        })}
+                      </nav>
+
+                      {!isCrowdedSidebar && (
+                        <div className={`flex-1 flex flex-col items-center justify-center shrink-0 ${stagePaddingClass}`}>
+                          <BrandLogo3D
+                            size={sidebarLogoSize}
+                            floating
+                            onPreload={() => preloadTab('about')}
+                            onActivate={() => {
+                              setSelectedProfile(null);
+                              setActiveTab('about');
+                              setShowMobileMenu(false);
+                              setShowNotifications?.(false);
+                            }}
                           />
-                        )}
-                        <div className={`relative p-2 rounded-xl bg-slate-100/60 dark:bg-slate-800/60 ${it.color} shrink-0`}>
-                          <Icon size={18} />
                         </div>
-                        <span className="relative font-black text-xs sm:text-sm text-slate-800 dark:text-slate-100 flex-1 truncate">
-                          {it.label}
-                        </span>
-                        {it.badge && (
-                          <span className="relative mr-auto text-[9.5px] font-black px-2 py-0.5 rounded-full bg-red-500 text-white shadow-xs shrink-0">
-                            {it.badge}
-                          </span>
-                        )}
-                      </motion.button>
-                    );
-                  })}
-                </nav>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {/* ── 3. Footer ── */}
                 <div className="relative z-10 px-4 py-3 border-t border-slate-200/50 dark:border-slate-800/60 shrink-0">
                   <p className="text-[8.5px] font-black text-slate-400 dark:text-slate-600 uppercase tracking-widest text-center">
-                    منصة عمل أولاً — ProLink v2.6.0
+                    عمل — v3.12.3
                   </p>
                 </div>
               </motion.aside>

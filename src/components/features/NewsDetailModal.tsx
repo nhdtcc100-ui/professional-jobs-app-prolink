@@ -218,7 +218,7 @@ export default function NewsDetailModal({ item, appUser, onClose, onNavigateHome
                 ) : (
                   <span key="idle" className="flex items-center gap-2">
                     <Sparkles size={18} />
-                    نشر على ProLink
+                    نشر على عمل
                   </span>
                 )}
               </button>

@@ -105,7 +105,7 @@ export function ContactMenu({ detail, onClose }: { detail: ContactMenuDetail; on
 
           {hasEmail && (
             <a
-              href={mailtoUrl(email, detail.name ? `تواصل مهني عبر منصة عمل - ${detail.name}` : 'تواصل عبر منصة عمل')}
+              href={mailtoUrl(email, detail.name ? `تواصل مهني عبر عمل - ${detail.name}` : 'تواصل عبر عمل')}
               className="flex items-center gap-3 w-full px-4 py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold transition-colors"
             >
               <Mail size={20} />

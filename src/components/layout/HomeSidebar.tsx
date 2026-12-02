@@ -120,7 +120,7 @@ export const HomeSidebar: React.FC<HomeSidebarProps> = ({ appUser, setSelectedPr
           <div className="space-y-3 py-1">
             <div className="bg-slate-50/70 dark:bg-slate-800/50 p-4 rounded-2xl border border-slate-100 dark:border-slate-700/50">
               <p className="text-[11px] font-black text-slate-700 dark:text-slate-300 leading-relaxed mb-2">
-                منصة عمل هي الشبكة المهنية الأولى للربط المباشر بين الكفاءات وأصحاب العمل عبر خوارزميات المطابقة الذكية.
+                عمل هي الشبكة المهنية للربط المباشر بين الكفاءات وأصحاب العمل عبر خوارزميات المطابقة الذكية.
               </p>
               <div className="h-0.5 w-full bg-gradient-to-l from-blue-600/50 to-transparent rounded-full mb-2" />
               <p className="text-[10px] font-bold text-slate-400 dark:text-slate-500 leading-relaxed">

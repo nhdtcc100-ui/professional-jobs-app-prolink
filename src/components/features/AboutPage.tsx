@@ -349,9 +349,10 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onBack, appUser, initialTa
           </p>
         </div>
       ) : (
-        <div className="relative p-[clamp(1.25rem,4vw,3rem)] rounded-[clamp(1.5rem,3.5vw,2.5rem)] bg-gradient-to-br from-blue-600 via-indigo-700 to-purple-800 overflow-hidden border-0 shadow-2xl">
-          <div className="absolute -left-12 -bottom-12 w-64 h-64 bg-white/10 rounded-full blur-3xl pointer-events-none" />
-          <div className="absolute right-1/4 -top-12 w-48 h-48 bg-blue-400/20 rounded-full blur-2xl pointer-events-none" />
+        <div className="relative p-[clamp(1.25rem,4vw,3rem)] rounded-[clamp(1.5rem,3.5vw,2.5rem)] bg-white dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-800 overflow-hidden shadow-[0_18px_48px_rgba(10,102,194,0.12)] dark:shadow-[0_20px_56px_rgba(0,0,0,0.65)] diwani-neon-card transition-colors">
+          <div className="absolute inset-0 bg-gradient-to-br from-blue-50/75 via-transparent to-sky-50/50 dark:from-[#0a66c2]/15 dark:via-transparent dark:to-sky-500/10 pointer-events-none" />
+          <div className="absolute -left-12 -bottom-12 w-64 h-64 bg-blue-500/10 dark:bg-sky-400/10 rounded-full blur-3xl pointer-events-none" />
+          <div className="absolute right-1/4 -top-12 w-48 h-48 bg-sky-400/10 dark:bg-blue-500/15 rounded-full blur-2xl pointer-events-none" />
           <div className="relative z-10 flex flex-col sm:flex-row sm:items-center gap-5 sm:gap-7">
             <motion.div
               initial={{ opacity: 0, scale: 0.55, rotateY: -90 }}
@@ -360,34 +361,34 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onBack, appUser, initialTa
               className="shrink-0 self-center sm:self-auto"
               style={{ perspective: '800px' }}
             >
-              <BrandLogo3D size="hero" floating onGradientHero />
+              <BrandLogo3D size="hero" floating />
             </motion.div>
             <div className="flex-1 min-w-0 space-y-[clamp(0.75rem,2vw,1rem)]">
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/15 backdrop-blur-md border border-white/20 text-xs font-black text-white">
-                  <Sparkles size={14} className="text-amber-300 animate-pulse" />
-                  منصة عمل أولاً
+                <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-blue-50 dark:bg-blue-950/60 border border-blue-200/80 dark:border-blue-800/60 text-xs font-black text-[#0a66c2] dark:text-sky-300 shadow-xs">
+                  <Sparkles size={14} className="text-[#0a66c2] dark:text-sky-400 animate-pulse" />
+                  عمل
                 </div>
                 {onBack && (
                   <button
                     onClick={onBack}
-                    className="flex items-center gap-1.5 px-3 py-1.5 bg-white/10 hover:bg-white/20 rounded-xl text-xs font-black text-white transition-colors cursor-pointer"
+                    className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200/70 dark:border-slate-700 rounded-xl text-xs font-black text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
                   >
                     <ArrowRight size={14} />
                     العودة
                   </button>
                 )}
               </div>
-              <h1 className="text-[clamp(1.35rem,4.5vw,2.85rem)] font-black tracking-tight leading-tight text-white">
-                منصة عمل أولاً — التوظيف الذكي
+              <h1 className="text-[clamp(1.35rem,4.5vw,2.85rem)] font-black tracking-tight leading-tight text-slate-900 dark:text-white">
+                عمل — التوظيف الذكي
               </h1>
-              <p className="text-[clamp(0.8125rem,2.2vw,1rem)] font-medium text-blue-100/90 max-w-2xl leading-relaxed">
-                المنصة الذكية الأولى للربط المباشر بين أصحاب العمل والباحثين عن الفرص عبر تقنيات المطابقة الدقيقة وتجارب التواصل اللحظي.
+              <p className="text-[clamp(0.8125rem,2.2vw,1rem)] font-medium text-slate-600 dark:text-slate-300 max-w-2xl leading-relaxed">
+                الشبكة المهنية الذكية للربط المباشر بين أصحاب العمل والباحثين عن الفرص عبر تقنيات المطابقة الدقيقة وتجارب التواصل اللحظي.
               </p>
-              <div className="pt-2 sm:pt-4 flex flex-wrap gap-3 sm:gap-4 text-[clamp(0.6875rem,1.9vw,0.8125rem)] font-bold text-blue-100">
-                <span className="flex items-center gap-1.5"><Globe2 size={15} /> تغطية شاملة للمحافظات</span>
-                <span className="flex items-center gap-1.5"><ShieldCheck size={15} /> توثيق الحسابات والأدوار</span>
-                <span className="flex items-center gap-1.5"><Zap size={15} /> بحث بالرادار الدائري</span>
+              <div className="pt-2 sm:pt-4 flex flex-wrap gap-2.5 sm:gap-3 text-[clamp(0.6875rem,1.9vw,0.8125rem)] font-bold text-slate-700 dark:text-slate-200">
+                <span className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-blue-50/70 dark:bg-slate-800/80 border border-blue-100 dark:border-slate-700/70"><Globe2 size={15} className="text-[#0a66c2] dark:text-sky-400" /> تغطية شاملة للمحافظات</span>
+                <span className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-blue-50/70 dark:bg-slate-800/80 border border-blue-100 dark:border-slate-700/70"><ShieldCheck size={15} className="text-[#0a66c2] dark:text-sky-400" /> توثيق الحسابات والأدوار</span>
+                <span className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-blue-50/70 dark:bg-slate-800/80 border border-blue-100 dark:border-slate-700/70"><Zap size={15} className="text-[#0a66c2] dark:text-sky-400" /> بحث بالرادار الدائري</span>
               </div>
             </div>
           </div>
@@ -402,8 +403,8 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onBack, appUser, initialTa
               key={t.id}
               onClick={() => setActiveTab(t.id)}
               className={`min-w-0 flex items-center justify-center gap-1.5 px-2.5 sm:px-4 py-2.5 rounded-xl text-[clamp(0.7rem,2vw,0.8rem)] font-black transition-all cursor-pointer overflow-hidden ${activeTab === t.id
-                  ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20'
-                  : 'text-slate-500 dark:text-slate-400 hover:text-blue-600 hover:bg-slate-50 dark:hover:bg-slate-700'
+                ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20'
+                : 'text-slate-500 dark:text-slate-400 hover:text-blue-600 hover:bg-slate-50 dark:hover:bg-slate-700'
                 }`}
             >
               <t.icon size={15} className="shrink-0" />
@@ -432,7 +433,7 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onBack, appUser, initialTa
                   رؤيتنا ورسالتنا
                 </h3>
                 <p className="text-[clamp(0.8125rem,2.1vw,0.875rem)] font-medium text-slate-600 dark:text-slate-300 leading-relaxed">
-                  نهدف في منصة عمل إلى تمكين المحترفين في العراق والوطن العربي من الوصول الشفاف والسريع للفرص الوظيفية التي تناسب مهاراتهم الفعلية، وتوفير أدوات توظيف متقدمة لأصحاب العمل تعتمد على رادار الموقع والمسمى الوظيفي.
+                  نهدف في عمل إلى تمكين المحترفين في العراق والوطن العربي من الوصول الشفاف والسريع للفرص الوظيفية التي تناسب مهاراتهم الفعلية، وتوفير أدوات توظيف متقدمة لأصحاب العمل تعتمد على رادار الموقع والمسمى الوظيفي.
                 </p>
               </div>
 
@@ -476,7 +477,7 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onBack, appUser, initialTa
                 {openTerms && (
                   <div className="px-[clamp(1rem,3.2vw,2rem)] pb-[clamp(1rem,3.2vw,2rem)] pt-1 space-y-4 border-t border-slate-100 dark:border-slate-700/60">
                     {[
-                      { title: '1. قبول الشروط', body: 'باستخدامك لمنصة عمل، فإنك توافق على الالتزام بكافة الشروط والأحكام المنصوص عليها هنا.' },
+                      { title: '1. قبول الشروط', body: 'باستخدامك لتطبيق عمل، فإنك توافق على الالتزام بكافة الشروط والأحكام المنصوص عليها هنا.' },
                       { title: '2. صحة البيانات', body: 'يتعهد المستخدم بنشر بيانات صحيحة ودقيقة في ملفه الشخصي وفي إعلانات الوظائف المنشأة.' },
                       { title: '3. السلوك المهني', body: 'تمنع المنصة أي شكل من أشكال الاحتيال أو النشر العشوائي أو استخدام التواصل لغير أغراض التوظيف.' },
                       { title: '4. حقوق الملكية والتحفظات', body: 'تحتفظ إدارة المنصة بحق تقييد أي حساب يخالف المعايير المهنية.' },
@@ -770,8 +771,8 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onBack, appUser, initialTa
                         return (
                           <div key={msg.id} className={`flex ${isMe ? 'justify-start' : 'justify-end'}`}>
                             <div className={`max-w-[78%] px-4 py-2.5 rounded-2xl text-sm font-medium leading-relaxed shadow-sm ${isMe
-                                ? 'bg-blue-600 text-white rounded-tr-sm'
-                                : 'bg-slate-100 dark:bg-slate-700 text-slate-800 dark:text-white rounded-tl-sm'
+                              ? 'bg-blue-600 text-white rounded-tr-sm'
+                              : 'bg-slate-100 dark:bg-slate-700 text-slate-800 dark:text-white rounded-tl-sm'
                               }`}>
                               {msg.content}
                               <p className={`text-[9px] mt-1 font-bold opacity-70 text-left`}>{time}</p>
@@ -835,7 +836,7 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onBack, appUser, initialTa
 
       {/* ── Footer ──────────────────────────────────────────── */}
       <div className="text-center pt-2 pb-4 text-[10px] font-bold text-slate-400 dark:text-slate-600 space-y-1">
-        <p>منصة عمل © 2026 — الإصدار v2.7.0</p>
+        <p>عمل © 2026 — الإصدار v3.12.3</p>
         <p>جميع الحقوق محفوظة لمنصة التوظيف الذكي</p>
       </div>
     </div>

@@ -2,7 +2,7 @@ import React, { useState, useRef } from 'react';
 import { motion, useMotionValue, useSpring, useTransform } from 'motion/react';
 import { useAppContext } from '../../contexts/AppContext';
 
-export type BrandLogoSize = 'sm' | 'md' | 'lg' | 'hero';
+export type BrandLogoSize = 'xs' | 'sm' | 'md' | 'lg' | 'hero' | 'xl';
 
 interface BrandLogo3DProps {
   size?: BrandLogoSize;
@@ -18,10 +18,12 @@ interface BrandLogo3DProps {
 }
 
 const SIZE_CLASSES: Record<BrandLogoSize, string> = {
+  xs: 'w-5 h-5',
   sm: 'w-11 h-11',
-  md: 'w-12 h-12',
+  md: 'w-14 h-14',
   lg: 'w-20 h-20',
   hero: 'w-24 h-24 sm:w-28 sm:h-28',
+  xl: 'w-28 h-28 sm:w-32 sm:h-32',
 };
 
 /**
@@ -95,7 +97,7 @@ export const BrandLogo3D: React.FC<BrandLogo3DProps> = ({
     <div
       role={onActivate ? 'button' : undefined}
       tabIndex={onActivate ? 0 : undefined}
-      aria-label={onActivate ? 'معلومات عن منصة عمل' : 'شعار منصة عمل'}
+      aria-label={onActivate ? 'معلومات عن عمل' : 'شعار عمل'}
       onMouseEnter={() => onPreload?.()}
       onPointerDown={() => onPreload?.()}
       onPointerMove={handlePointerMove}
@@ -158,7 +160,7 @@ export const BrandLogo3D: React.FC<BrandLogo3DProps> = ({
         {!imgFailed ? (
           <img
             src={`${baseUrl}logo.png`}
-            alt="شعار منصة عمل"
+            alt="شعار عمل"
             draggable={false}
             onError={() => setImgFailed(true)}
             style={{ filter: dropShadowFilter }}

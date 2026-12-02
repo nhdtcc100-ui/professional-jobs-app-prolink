@@ -98,7 +98,7 @@ export const CoursePostForm: React.FC<CoursePostFormProps> = ({
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 mb-1">
               <span className="text-[10px] font-black text-blue-200 uppercase tracking-[0.2em] bg-white/10 px-2.5 py-0.5 rounded-full border border-white/10">
-                أكاديمية المحترفين — ProLink
+                أكاديمية المحترفين — عمل
               </span>
               <Sparkles size={13} className="text-amber-300" />
             </div>

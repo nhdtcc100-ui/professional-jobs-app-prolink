@@ -105,7 +105,7 @@ export const GeneratedCVModal: React.FC<GeneratedCVModalProps> = ({
   );
 
   const savedCvData = syncedFields.savedCvData;
-  const fullName = syncedFields.name || 'محترف ProLink';
+  const fullName = syncedFields.name || 'محترف عمل';
   const title = syncedFields.title || 'متخصص مهني';
   const location = syncedFields.location || 'العراق';
   const phone = syncedFields.phone || '';
@@ -361,7 +361,7 @@ export const GeneratedCVModal: React.FC<GeneratedCVModalProps> = ({
 
   const generateWhatsAppMessage = () => {
     const summary = [
-      `📄 *السيرة الذاتية المهنية (ATS) المعتمدة - ProLink*`,
+      `📄 *السيرة الذاتية المهنية (ATS) المعتمدة - عمل*`,
       `👤 *الاسم:* ${fullName}`,
       `💼 *المسمى المهني:* ${title}`,
       location ? `📍 *الموقع:* ${location}` : '',
@@ -558,7 +558,7 @@ export const GeneratedCVModal: React.FC<GeneratedCVModalProps> = ({
                   )}
                   <span className="inline-flex items-center gap-1 text-emerald-800 font-bold">
                     <CheckCircle2 size={11} />
-                    <span>عضو موثق في ProLink</span>
+                    <span>عضو موثق في عمل</span>
                   </span>
                 </div>
               </div>
@@ -672,7 +672,7 @@ export const GeneratedCVModal: React.FC<GeneratedCVModalProps> = ({
 
               {/* ATS Certification Footnote */}
               <div className={`printable-section ${densityStyles.footerText} border-t border-slate-200 flex items-center justify-between text-slate-500 font-bold`}>
-                <span>تم إنشاء هذه السيرة وتوثيقها عبر منصة ProLink المهنية</span>
+                <span>تم إنشاء هذه السيرة وتوثيقها عبر عمل</span>
                 <span>ATS Compliant Resume • Verified Professional</span>
               </div>
             </div>

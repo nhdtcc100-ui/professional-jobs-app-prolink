@@ -645,7 +645,7 @@ function App() {
         addToast('📞 مكالمة مهنية واردة...', 'success');
         setActiveCall({ 
           id: incomingCall.id, 
-          user: { name: 'مستخدم ProLink', avatar: null },
+          user: { name: 'مستخدم عمل', avatar: null },
           type: 'incoming', 
           show: true,
           isExpanded: false,

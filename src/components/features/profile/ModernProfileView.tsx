@@ -342,7 +342,7 @@ export function ModernProfileView({
           authorId: p.author_id,
           authorName: p.author_name || profile?.name || 'مستخدم',
           authorAvatar: p.author_avatar || avatar,
-          authorTitle: p.author_title || title || 'عضو في ProLink',
+          authorTitle: p.author_title || title || 'عضو في عمل',
           content: p.content || '',
           imageUrl: p.image_url,
           videoUrl: p.video_url,

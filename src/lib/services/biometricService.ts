@@ -177,7 +177,7 @@ export const biometricService = {
     const registrationOptions: any = {
       publicKey: {
         rp: { 
-          name: "ProLink ERP", 
+          name: "عمل ERP", 
           id: rpId 
         },
         user: {

@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.prolink.app',
-  appName: 'ProLink',
+  appName: 'عمل',
   webDir: 'dist',
   server: {
     androidScheme: 'https'

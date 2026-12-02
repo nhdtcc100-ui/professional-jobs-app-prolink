@@ -66,7 +66,7 @@ export const AmalSplashLoader: React.FC = () => {
             {!imgFailed ? (
               <img
                 src={`${baseUrl}logo.png`}
-                alt="شعار منصة عمل"
+                alt="شعار عمل"
                 draggable={false}
                 loading="eager"
                 decoding="async"
@@ -123,8 +123,8 @@ export const AmalSplashLoader: React.FC = () => {
           transition={{ duration: 0.35, delay: 0.08 }}
           className="mt-5 space-y-1.5"
         >
-          <h2 className="text-lg sm:text-xl font-black text-slate-800 dark:text-white tracking-tight">
-            منصة <span className="text-[#0a66c2] dark:text-sky-400">عمل</span> أولاً
+          <h2 className="text-xl sm:text-2xl font-black text-[#0a66c2] dark:text-sky-400 tracking-tight">
+            عمل
           </h2>
           <p className="text-[11px] font-bold text-slate-400 dark:text-slate-500 tracking-wide">
             جاري تجهيز مساحتك المهنية...

@@ -118,7 +118,7 @@ export const ERPDashboard: React.FC<ERPDashboardProps> = ({ appUser, addToast })
             <div className="text-center md:text-right">
               <div className="inline-flex items-center gap-3 bg-white/5 backdrop-blur-xl border border-white/10 px-4 py-2 rounded-2xl mb-4 shadow-xl">
                 <div className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-                <span className="text-[10px] font-black uppercase tracking-[0.2em] text-blue-200">Terminal Pro • {appUser.companyName || 'ProLink Corp'}</span>
+                <span className="text-[10px] font-black uppercase tracking-[0.2em] text-blue-200">Terminal Pro • {appUser.companyName || 'عمل'}</span>
               </div>
               <h1 className="text-2xl md:text-4xl font-black text-white tracking-tighter flex items-center gap-3 justify-center md:justify-start">
                 <ShieldCheck className="text-blue-500 w-8 h-8 md:w-10 md:h-10" />

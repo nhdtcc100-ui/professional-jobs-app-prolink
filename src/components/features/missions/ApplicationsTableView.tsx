@@ -139,7 +139,7 @@ async function exportToExcel(apps: JobApplication[], label: string, addToast: (m
         </style>
       </head>
       <body>
-        <h2 style="color: #1e3a8a; font-family: sans-serif;">تقرير ProLink لإدارة الكفاءات - ${escapeExcelCell(label)}</h2>
+        <h2 style="color: #1e3a8a; font-family: sans-serif;">تقرير عمل لإدارة الكفاءات - ${escapeExcelCell(label)}</h2>
         <p style="color: #64748b; font-size: 12px;">تاريخ الاستخراج: ${escapeExcelCell(new Date().toLocaleString('ar-EG'))} • العدد: ${apps.length}</p>
         <table border="1">
           <thead>
@@ -2335,7 +2335,7 @@ function ApplicationsListViewContent({
                                     تم الاعتذار عن قبول الطلب في الوقت الحالي ℹ️
                                   </h4>
                                   <p className="text-[10px] text-rose-700/80 dark:text-rose-400 font-bold mt-0.5">
-                                    نتمنى لك التوفيق في فرص وظيفية أخرى قريباً عبر منصة ProLink.
+                                    نتمنى لك التوفيق في فرص وظيفية أخرى قريباً عبر عمل.
                                   </p>
                                 </div>
                               </div>

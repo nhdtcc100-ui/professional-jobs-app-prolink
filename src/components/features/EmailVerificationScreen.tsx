@@ -112,7 +112,7 @@ export const EmailVerificationScreen: React.FC<EmailVerificationScreenProps> = (
             >
               {[
                 { icon: Inbox, text: 'افتح تطبيق البريد الإلكتروني', step: '١' },
-                { icon: Mail, text: 'ابحث عن رسالة من ProLink', step: '٢' },
+                { icon: Mail, text: 'ابحث عن رسالة من عمل', step: '٢' },
                 { icon: CheckCircle, text: 'انقر على رابط التأكيد', step: '٣' },
               ].map(({ icon: Icon, text, step }) => (
                 <div key={step} className="flex items-center gap-3">

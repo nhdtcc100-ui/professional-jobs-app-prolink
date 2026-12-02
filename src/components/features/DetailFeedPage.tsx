@@ -752,7 +752,7 @@ export const DetailFeedPage: React.FC<DetailFeedPageProps> = ({
                           />
                           <div className="min-w-0">
                             <h3 className="font-black text-slate-900 dark:text-white text-sm leading-tight truncate group-hover/author:text-blue-600 transition-colors">
-                              {currentItem.authorName || 'مستخدم ProLink'}
+                              {currentItem.authorName || 'مستخدم عمل'}
                             </h3>
                             <div className="flex items-center gap-2 mt-0.5 text-[10px] text-slate-400 font-bold">
                               <span className="truncate">{currentItem.authorTitle || 'عضو مهني'}</span>
@@ -901,7 +901,7 @@ export const DetailFeedPage: React.FC<DetailFeedPageProps> = ({
                         <div className="w-6 h-6 rounded-lg bg-emerald-600/80 border border-white/20 flex items-center justify-center text-white text-[10px] font-black shadow-md">
                           <Newspaper size={12} />
                         </div>
-                        <p className="text-xs sm:text-sm text-white/95 font-black">{currentItem.source || currentItem.category || 'أخبار ProLink'}</p>
+                        <p className="text-xs sm:text-sm text-white/95 font-black">{currentItem.source || currentItem.category || 'أخبار عمل'}</p>
                         <span className="text-[10px] font-bold text-white/60">• {timeAgo(currentItem.pubDate || currentItem.date)}</span>
                       </div>
                     </div>
