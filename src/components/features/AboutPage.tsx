@@ -349,51 +349,52 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onBack, appUser, initialTa
           </p>
         </div>
       ) : (
-        <div className="relative p-4 sm:p-6 md:p-7 rounded-[1.75rem] bg-white dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-800 overflow-hidden shadow-[0_14px_38px_rgba(10,102,194,0.1)] dark:shadow-[0_16px_44px_rgba(0,0,0,0.6)] diwani-neon-card diwani-neon-card--compact transition-colors">
+        <div className="relative p-3.5 sm:p-5 rounded-[1.75rem] bg-white dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-800 overflow-hidden shadow-[0_14px_38px_rgba(10,102,194,0.1)] dark:shadow-[0_16px_44px_rgba(0,0,0,0.6)] diwani-neon-card diwani-neon-card--compact transition-colors">
           <div className="absolute inset-0 bg-gradient-to-br from-blue-50/75 via-transparent to-sky-50/50 dark:from-[#0a66c2]/15 dark:via-transparent dark:to-sky-500/10 pointer-events-none" />
           <div className="absolute -left-10 -bottom-10 w-44 h-44 bg-blue-500/10 dark:bg-sky-400/10 rounded-full blur-2xl pointer-events-none" />
-          <div className="relative z-10 space-y-3">
-            <div className="flex items-center gap-3.5 sm:gap-5">
-              <motion.div
-                initial={{ opacity: 0, scale: 0.55, rotateY: -90 }}
-                animate={{ opacity: 1, scale: 1, rotateY: 0 }}
-                transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-                className="shrink-0"
-                style={{ perspective: '800px' }}
-              >
-                <BrandLogo3D size="lg" floating className="!w-14 !h-14 sm:!w-20 sm:!h-20" />
-              </motion.div>
 
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center justify-between gap-2 mb-1">
-                  <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/60 border border-blue-200/80 dark:border-blue-800/60 text-[11px] font-black text-[#0a66c2] dark:text-sky-300 shadow-xs">
-                    <Sparkles size={12} className="text-[#0a66c2] dark:text-sky-400 animate-pulse" />
-                    عمل
-                  </div>
-                  {onBack && (
-                    <button
-                      onClick={onBack}
-                      className="flex items-center gap-1 px-2.5 py-1 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200/70 dark:border-slate-700 rounded-xl text-[11px] font-black text-slate-700 dark:text-slate-200 transition-colors cursor-pointer shrink-0"
-                    >
-                      <ArrowRight size={13} />
-                      العودة
-                    </button>
-                  )}
-                </div>
-                <h1 className="text-lg sm:text-2xl md:text-3xl font-black tracking-tight leading-snug text-slate-900 dark:text-white truncate">
-                  عمل — التوظيف الذكي
-                </h1>
+          {onBack && (
+            <button
+              onClick={onBack}
+              className="absolute top-3 left-3 z-20 flex items-center gap-1 px-2.5 py-1 bg-slate-100/90 dark:bg-slate-800/90 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200/70 dark:border-slate-700 rounded-xl text-[11px] font-black text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
+            >
+              <ArrowRight size={13} />
+              العودة
+            </button>
+          )}
+
+          <div className="relative z-10 flex flex-col items-center text-center gap-2">
+            {/* الشعار المكبّر في الأعلى فوق جميع النصوص */}
+            <motion.div
+              initial={{ opacity: 0, scale: 0.55, rotateY: -90 }}
+              animate={{ opacity: 1, scale: 1, rotateY: 0 }}
+              transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+              className="shrink-0"
+              style={{ perspective: '800px' }}
+            >
+              <BrandLogo3D size="xl" floating className="!w-24 !h-24 sm:!w-28 sm:!h-28" />
+            </motion.div>
+
+            {/* النصوص المدمجة أسفل الشعار مع الحفاظ على صغر حجم الكارد */}
+            <div className="w-full space-y-1.5">
+              <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/60 border border-blue-200/80 dark:border-blue-800/60 text-[11px] font-black text-[#0a66c2] dark:text-sky-300 shadow-xs">
+                <Sparkles size={12} className="text-[#0a66c2] dark:text-sky-400 animate-pulse" />
+                عمل
               </div>
-            </div>
 
-            <p className="text-xs sm:text-sm font-medium text-slate-600 dark:text-slate-300 max-w-2xl leading-relaxed">
-              الشبكة المهنية الذكية للربط المباشر بين أصحاب العمل والباحثين عن الفرص عبر تقنيات المطابقة الدقيقة وتجارب التواصل اللحظي.
-            </p>
+              <h1 className="text-lg sm:text-2xl font-black tracking-tight leading-tight text-slate-900 dark:text-white">
+                عمل — التوظيف الذكي
+              </h1>
 
-            <div className="flex flex-wrap gap-1.5 sm:gap-2 text-[10.5px] sm:text-xs font-bold text-slate-700 dark:text-slate-200">
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-50/75 dark:bg-slate-800/80 border border-blue-100 dark:border-slate-700/70"><Globe2 size={13} className="text-[#0a66c2] dark:text-sky-400" /> تغطية شاملة</span>
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-50/75 dark:bg-slate-800/80 border border-blue-100 dark:border-slate-700/70"><ShieldCheck size={13} className="text-[#0a66c2] dark:text-sky-400" /> توثيق الحسابات</span>
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-50/75 dark:bg-slate-800/80 border border-blue-100 dark:border-slate-700/70"><Zap size={13} className="text-[#0a66c2] dark:text-sky-400" /> بحث بالرادار</span>
+              <p className="text-[11.5px] sm:text-xs font-medium text-slate-600 dark:text-slate-300 max-w-xl mx-auto leading-snug">
+                الشبكة المهنية الذكية للربط المباشر بين أصحاب العمل والباحثين عن الفرص عبر تقنيات المطابقة الدقيقة وتجارب التواصل اللحظي.
+              </p>
+
+              <div className="pt-0.5 flex flex-wrap items-center justify-center gap-1.5 text-[10px] sm:text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-50/75 dark:bg-slate-800/80 border border-blue-100 dark:border-slate-700/70"><Globe2 size={12} className="text-[#0a66c2] dark:text-sky-400" /> تغطية شاملة</span>
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-50/75 dark:bg-slate-800/80 border border-blue-100 dark:border-slate-700/70"><ShieldCheck size={12} className="text-[#0a66c2] dark:text-sky-400" /> توثيق الحسابات</span>
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-50/75 dark:bg-slate-800/80 border border-blue-100 dark:border-slate-700/70"><Zap size={12} className="text-[#0a66c2] dark:text-sky-400" /> بحث بالرادار</span>
+              </div>
             </div>
           </div>
         </div>

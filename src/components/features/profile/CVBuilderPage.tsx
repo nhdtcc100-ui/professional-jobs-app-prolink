@@ -117,7 +117,7 @@ export const CVBuilderPage: React.FC<CVBuilderPageProps> = ({
         if (Array.isArray(parsed) && parsed.length > 0) {
           return parsed.map((l: any, i: number) => parseLangItem(l, i)).filter(Boolean);
         }
-      } catch (_) {}
+      } catch (_) { }
     }
     if (Array.isArray(appUser?.languages) && appUser.languages.length > 0) {
       return appUser.languages.map((l: any, i: number) => parseLangItem(l, i)).filter(Boolean);
@@ -140,7 +140,7 @@ export const CVBuilderPage: React.FC<CVBuilderPageProps> = ({
       try {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      } catch (_) {}
+      } catch (_) { }
     }
     if (Array.isArray(appUser?.workExperiences) && appUser.workExperiences.length > 0) {
       return [...appUser.workExperiences];
@@ -313,7 +313,7 @@ export const CVBuilderPage: React.FC<CVBuilderPageProps> = ({
           };
           try {
             localStorage.setItem('prolink_cached_user', JSON.stringify(updated));
-          } catch (_) {}
+          } catch (_) { }
           return updated;
         });
       }
@@ -483,22 +483,20 @@ export const CVBuilderPage: React.FC<CVBuilderPageProps> = ({
           <button
             type="button"
             onClick={() => setActiveView('editor')}
-            className={`flex-1 py-1.5 text-xs font-black rounded-lg transition-all ${
-              activeView === 'editor'
-                ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-300 shadow-xs'
-                : 'text-slate-500 dark:text-slate-400'
-            }`}
+            className={`flex-1 py-1.5 text-xs font-black rounded-lg transition-all ${activeView === 'editor'
+              ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-300 shadow-xs'
+              : 'text-slate-500 dark:text-slate-400'
+              }`}
           >
             محرر السيرة
           </button>
           <button
             type="button"
             onClick={() => setActiveView('preview')}
-            className={`flex-1 py-1.5 text-xs font-black rounded-lg transition-all ${
-              activeView === 'preview'
-                ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-300 shadow-xs'
-                : 'text-slate-500 dark:text-slate-400'
-            }`}
+            className={`flex-1 py-1.5 text-xs font-black rounded-lg transition-all ${activeView === 'preview'
+              ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-300 shadow-xs'
+              : 'text-slate-500 dark:text-slate-400'
+              }`}
           >
             معاينة ATS
           </button>

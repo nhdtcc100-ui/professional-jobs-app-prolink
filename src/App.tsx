@@ -18,7 +18,7 @@ import { Briefcase, Phone, PhoneOff, RefreshCw, MessageSquare, Shield, ChevronDo
 import { supabase } from './lib/supabase';
 import { Post, Job, AppUser } from './types';
 import { SkeletonPostCard } from './components/ui';
-import { 
+import {
   ToastContainer, ProfileModal, PostTransmissionCard, AuthView, RoleSelectionView,
   PostBox, NewsCarousel, SearchView, ApplyJobModal, QuickShareJobModal, RelocateModal,
   OnboardingModal, useOnboarding, CallingOverlay, PostNewsCard, PostDetailModal,
@@ -64,16 +64,16 @@ import { ContactMenuHost } from './components/ui/ContactMenu';
 import { FeatureLocked } from './components/ui/FeatureLocked';
 
 // 🚀 Lazy-loaded heavy feature views (integrated with preloadTab)
-const MissionsView    = lazy(() => loadMissionsView().then(m => ({ default: m.MissionsView })));
-const NetworkView     = lazy(() => loadNetworkView().then(m => ({ default: m.NetworkView })));
-const NewsView        = lazy(() => loadNewsView().then(m => ({ default: m.NewsView })));
-const GroupsView      = lazy(() => loadGroupsView().then(m => ({ default: m.GroupsView })));
-const AdminDashboard  = lazy(() => loadAdminDashboard().then(m => ({ default: m.AdminDashboard })));
-const ERPView         = lazy(() => loadERPView().then(m => ({ default: m.ERPView })));
-const AboutPage       = lazy(() => loadAboutPage().then(m => ({ default: m.AboutPage })));
-const ProfilePage     = lazy(() => loadProfilePage().then(m => ({ default: m.ProfilePage })) as any);
-const ServicesView    = lazy(() => loadServicesView().then(m => ({ default: m.ServicesView })));
-const SettingsPage    = lazy(() => loadSettingsPage().then(m => ({ default: m.SettingsPage })));
+const MissionsView = lazy(() => loadMissionsView().then(m => ({ default: m.MissionsView })));
+const NetworkView = lazy(() => loadNetworkView().then(m => ({ default: m.NetworkView })));
+const NewsView = lazy(() => loadNewsView().then(m => ({ default: m.NewsView })));
+const GroupsView = lazy(() => loadGroupsView().then(m => ({ default: m.GroupsView })));
+const AdminDashboard = lazy(() => loadAdminDashboard().then(m => ({ default: m.AdminDashboard })));
+const ERPView = lazy(() => loadERPView().then(m => ({ default: m.ERPView })));
+const AboutPage = lazy(() => loadAboutPage().then(m => ({ default: m.AboutPage })));
+const ProfilePage = lazy(() => loadProfilePage().then(m => ({ default: m.ProfilePage })) as any);
+const ServicesView = lazy(() => loadServicesView().then(m => ({ default: m.ServicesView })));
+const SettingsPage = lazy(() => loadSettingsPage().then(m => ({ default: m.SettingsPage })));
 
 // Fallback spinner for Suspense
 const TabSkeleton = () => (
@@ -147,7 +147,7 @@ function App() {
   useEffect(() => {
     if (bootSplashReady) return;
     const timer = setTimeout(() => {
-      try { sessionStorage.setItem('prolink_boot_splash_done', '1'); } catch {}
+      try { sessionStorage.setItem('prolink_boot_splash_done', '1'); } catch { }
       setBootSplashReady(true);
     }, 1150);
     return () => clearTimeout(timer);
@@ -337,14 +337,14 @@ function App() {
     appId?: string;
   } | null>(null);
   const webRTCServiceRef = useRef<WebRTCService | null>(null);
-  
+
   // 💓 Presence Heartbeat: Update 'last_seen_at' every 60 seconds
   useEffect(() => {
     if (!appUser?.id) return;
-    
+
     const updatePresence = () => {
-      profileService.updateProfile(appUser.id, { 
-        last_seen_at: new Date().toISOString() 
+      profileService.updateProfile(appUser.id, {
+        last_seen_at: new Date().toISOString()
       }).catch(err => {
         console.warn("Presence update skipped:", err.message || "Column missing");
       });
@@ -432,7 +432,7 @@ function App() {
 
     try {
       document.body.style.overflow = '';
-    } catch (_) {}
+    } catch (_) { }
   }, [activeTab]);
 
   // Handle global tab change events (e.g. from Admin Panel)
@@ -488,11 +488,11 @@ function App() {
 
   useEffect(() => {
     if (!appUser?.id) return;
-    
+
     // Initialize WebRTC safely
     try {
       webRTCServiceRef.current = new WebRTCService(appUser.id);
-      
+
       // Listen for incoming PeerJS calls (The media part)
       webRTCServiceRef.current.onIncomingCall((peerCall) => {
         window.pendingPeerCall = peerCall;
@@ -527,7 +527,7 @@ function App() {
   const endCall = async () => {
     if (!activeCallRef.current) return;
     const callToClose = activeCallRef.current;
-    
+
     // 🚀 Optimistic UI: Clear local state immediately for instant feedback
     setActiveCall(null);
     setLocalStream(null);
@@ -634,19 +634,19 @@ function App() {
     const channel = callService.subscribeToCalls(appUser.id, async (payload) => {
       console.log("DEBUG: App.tsx received event from Service:", payload);
       const eventType = payload.eventType || payload.event;
-      
+
       // 1. Handle New Incoming Call (INSERT)
       if (eventType === 'INSERT') {
         const incomingCall = payload.new;
         if (incomingCall.receiver_id !== appUser.id) return;
-        if (activeCallRef.current?.show) return; 
+        if (activeCallRef.current?.show) return;
         if (incomingCall.status !== 'ringing') return;
 
         addToast('📞 مكالمة مهنية واردة...', 'success');
-        setActiveCall({ 
-          id: incomingCall.id, 
+        setActiveCall({
+          id: incomingCall.id,
           user: { name: 'مستخدم عمل', avatar: null },
-          type: 'incoming', 
+          type: 'incoming',
           show: true,
           isExpanded: false,
           callMode: incomingCall.type || 'voice'
@@ -663,9 +663,9 @@ function App() {
         if (!currentActive) return;
 
         // Robust match: Check ID or match participants in either direction
-        const isMatch = currentActive.id === updatedCall.id || 
-                       (updatedCall.caller_id === appUser.id && updatedCall.receiver_id === currentActive.user?.id) ||
-                       (updatedCall.receiver_id === appUser.id && updatedCall.caller_id === currentActive.user?.id);
+        const isMatch = currentActive.id === updatedCall.id ||
+          (updatedCall.caller_id === appUser.id && updatedCall.receiver_id === currentActive.user?.id) ||
+          (updatedCall.receiver_id === appUser.id && updatedCall.caller_id === currentActive.user?.id);
 
         if (!isMatch) return;
 
@@ -676,7 +676,7 @@ function App() {
           endCall();
         } else if (updatedCall.status === 'active' && currentActive.type === 'outgoing') {
           console.log("DEBUG: Receiver accepted, transitioning UI and starting media...");
-          
+
           // 1. Transition UI Instantly
           setActiveCall(prev => prev ? { ...prev, type: 'active', id: updatedCall.id } : null);
           addToast('تم قبول المكالمة', 'success');
@@ -710,7 +710,7 @@ function App() {
     }
 
     setActiveCall({ user: u, type: 'outgoing', show: true, isExpanded: true, callMode: mode });
-    
+
     try {
       const { data } = await callService.initiateCall(appUser.id, u.id, mode);
       if (data) {
@@ -724,7 +724,7 @@ function App() {
 
   const acceptCall = async () => {
     if (!activeCall?.id) return;
-    
+
     // 1. Update UI and DB
     setActiveCall(prev => prev ? { ...prev, type: 'active', isExpanded: true } : null);
     await callService.acceptCall(activeCall.id);
@@ -734,7 +734,7 @@ function App() {
     if (peerCall && webRTCServiceRef.current) {
       const lStream = await webRTCServiceRef.current.getLocalStream(activeCall.callMode === 'video');
       if (lStream) setLocalStream(lStream);
-      
+
       await webRTCServiceRef.current.answerCall(peerCall, (rStream) => {
         setRemoteStream(rStream);
       });
@@ -772,14 +772,14 @@ function App() {
     }
     try {
       const jobMsg = `[JOB_CARD:${job.id}|${job.title}|${job.company}|${job.location || 'عن بُعد'}|${job.salary || 'غير محدد'}|${job.image_url || ''}]`;
-      const { error } = await (supabase as any).from('messages').insert([{ 
-        sender_id: appUser.id, 
-        receiver_id: targetUser.id, 
-        content: jobMsg 
+      const { error } = await (supabase as any).from('messages').insert([{
+        sender_id: appUser.id,
+        receiver_id: targetUser.id,
+        content: jobMsg
       }]);
-      
+
       if (error) throw error;
-      
+
       addToast(`تم إرسال الوظيفة إلى ${targetUser.name} ✅`);
       setSharingJob(null);
       setSelectedChat(targetUser);
@@ -975,8 +975,8 @@ function App() {
             <div className="flex items-center gap-5">
               <div className="relative shrink-0">
                 <div className="absolute inset-0 bg-blue-500 rounded-2xl blur-md animate-pulse opacity-40" />
-                <img 
-                  src={activeCall.user?.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(activeCall.user?.name || 'U')}&background=random`} 
+                <img
+                  src={activeCall.user?.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(activeCall.user?.name || 'U')}&background=random`}
                   className="relative w-16 h-16 rounded-2xl object-cover border-2 border-white/20 shadow-xl"
                   alt=""
                 />
@@ -984,7 +984,7 @@ function App() {
                   <Phone size={12} className="text-white animate-pulse" />
                 </div>
               </div>
-              
+
               <div className="flex-1 min-w-0">
                 <h4 className="text-base font-black text-white truncate tracking-tight">{activeCall.user?.name}</h4>
                 <div className="flex items-center gap-2 mt-1">
@@ -993,19 +993,19 @@ function App() {
                     <span className="relative inline-flex rounded-full h-2 w-2 bg-blue-500"></span>
                   </span>
                   <p className="text-[11px] font-black text-blue-400 uppercase tracking-[0.2em] animate-pulse">
-                     مكالمة {activeCall.callMode === 'video' ? 'فيديو' : 'صوتية'} واردة...
+                    مكالمة {activeCall.callMode === 'video' ? 'فيديو' : 'صوتية'} واردة...
                   </p>
                 </div>
               </div>
 
               <div className="flex gap-3 shrink-0">
-                <button 
+                <button
                   onClick={(e) => { e.stopPropagation(); endCall(); }}
                   className="w-12 h-12 flex items-center justify-center bg-red-500/10 text-red-500 rounded-2xl hover:bg-red-500 hover:text-white transition-all border border-red-500/20 active:scale-95"
                 >
                   <PhoneOff size={22} />
                 </button>
-                <button 
+                <button
                   onClick={(e) => { e.stopPropagation(); acceptCall(); }}
                   className="w-14 h-14 flex items-center justify-center bg-emerald-500 text-white rounded-2xl hover:bg-emerald-600 transition-all shadow-xl shadow-emerald-500/30 active:scale-95 animate-bounce"
                 >
@@ -1017,18 +1017,18 @@ function App() {
         )}
 
         {activeCall?.show && activeCall.isExpanded && (
-          <motion.div 
-            key="call-overlay-container" 
-            initial={{ opacity: 0 }} 
-            animate={{ opacity: 1 }} 
-            exit={{ opacity: 0 }} 
+          <motion.div
+            key="call-overlay-container"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
             className="fixed inset-0 z-[2001]"
           >
-            <CallingOverlay 
-              show={activeCall.show} 
+            <CallingOverlay
+              show={activeCall.show}
               callId={activeCall.id}
-              user={activeCall.user} 
-              type={activeCall.type} 
+              user={activeCall.user}
+              type={activeCall.type}
               mode={activeCall.callMode}
               localStream={localStream}
               remoteStream={remoteStream}
@@ -1063,46 +1063,46 @@ function App() {
 
       {/* --- Main Feed --- */}
       {!showAdmin && (
-      <main
-        className={`relative z-10 ${activeTab === 'messages' ? 'max-w-7xl' : 'max-w-6xl'} mx-auto px-3 sm:px-4 md:px-6 ${activeTab === 'messages' ? 'h-[100dvh] overflow-hidden' : 'pt-2 md:pt-4 pb-12 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start'}`}
-        style={activeTab !== 'messages' ? {
-          paddingBottom: 'calc(max(7.5rem, env(safe-area-inset-bottom, 0px) + 7.5rem))'
-        } : undefined}
-      >
-        
-        <GlobalPostModal
-          showPostFormGlobal={showPostFormGlobal} setShowPostFormGlobal={setShowPostFormGlobal}
-          appUser={appUser} setActiveTab={setActiveTab} addToast={addToast}
-        />
+        <main
+          className={`relative z-10 ${activeTab === 'messages' ? 'max-w-7xl' : 'max-w-6xl'} mx-auto px-3 sm:px-4 md:px-6 ${activeTab === 'messages' ? 'h-[100dvh] overflow-hidden' : 'pt-2 md:pt-4 pb-12 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start'}`}
+          style={activeTab !== 'messages' ? {
+            paddingBottom: 'calc(max(7.5rem, env(safe-area-inset-bottom, 0px) + 7.5rem))'
+          } : undefined}
+        >
 
-        {/* ApplyJobModal moved outside main to avoid z-index conflict with MobileNav */}
+          <GlobalPostModal
+            showPostFormGlobal={showPostFormGlobal} setShowPostFormGlobal={setShowPostFormGlobal}
+            appUser={appUser} setActiveTab={setActiveTab} addToast={addToast}
+          />
 
-        <AnimatePresence mode="wait">
-          {showNotifications && (
-            <NotificationPanel
-              key="notification-panel"
-              notifications={notifications} readNotifIds={readNotifIds}
-              setReadNotifIds={setReadNotifIds} setNotifications={setNotifications}
-              setShowNotifications={setShowNotifications} setActiveTab={setActiveTab}
-              handleAcceptSync={handleAcceptSync} addToast={addToast}
-              bellButtonRef={bellButtonRef}
+          {/* ApplyJobModal moved outside main to avoid z-index conflict with MobileNav */}
+
+          <AnimatePresence mode="wait">
+            {showNotifications && (
+              <NotificationPanel
+                key="notification-panel"
+                notifications={notifications} readNotifIds={readNotifIds}
+                setReadNotifIds={setReadNotifIds} setNotifications={setNotifications}
+                setShowNotifications={setShowNotifications} setActiveTab={setActiveTab}
+                handleAcceptSync={handleAcceptSync} addToast={addToast}
+                bellButtonRef={bellButtonRef}
+              />
+            )}
+          </AnimatePresence>
+
+          {/* Left: Profile & Links (Home only) */}
+          {activeTab === 'home' && (
+            <HomeSidebar
+              appUser={appUser}
+              setSelectedProfile={setSelectedProfile}
+              setActiveTab={setActiveTab}
+              onOpenServices={() => { setActiveTab('home'); setSelectedJobCategory('services'); }}
             />
           )}
-        </AnimatePresence>
 
-        {/* Left: Profile & Links (Home only) */}
-        {activeTab === 'home' && (
-          <HomeSidebar
-            appUser={appUser}
-            setSelectedProfile={setSelectedProfile}
-            setActiveTab={setActiveTab}
-            onOpenServices={() => { setActiveTab('home'); setSelectedJobCategory('services'); }}
-          />
-        )}
-
-        {/* Center: Feed Transmission / Full-Width Secondary Pages */}
-        <div className={`${activeTab === 'home' ? 'lg:col-span-6' : 'lg:col-span-12'} space-y-4 min-w-0`}>
-          <>
+          {/* Center: Feed Transmission / Full-Width Secondary Pages */}
+          <div className={`${activeTab === 'home' ? 'lg:col-span-6' : 'lg:col-span-12'} space-y-4 min-w-0`}>
+            <>
               {/* ⚡ Keep-Alive: Home Feed */}
               <div
                 key="keepalive-tab-home"
@@ -1150,140 +1150,140 @@ function App() {
                   ) : (
                     <>
 
-                  {/* Smart Job Banner — only for seekers with profile data */}
-                  <SmartJobBanner
-                    jobs={homeActiveJobs}
-                    appUser={appUser}
-                    onJobClick={(job) => {
-                      const idx = Math.max(0, homeActiveJobs.findIndex(j => j.id === job.id));
-                      setDetailFeed({ type: 'job', items: homeActiveJobs.length > 0 ? homeActiveJobs : [job], initialIndex: idx });
-                    }}
-                  />
+                      {/* Smart Job Banner — only for seekers with profile data */}
+                      <SmartJobBanner
+                        jobs={homeActiveJobs}
+                        appUser={appUser}
+                        onJobClick={(job) => {
+                          const idx = Math.max(0, homeActiveJobs.findIndex(j => j.id === job.id));
+                          setDetailFeed({ type: 'job', items: homeActiveJobs.length > 0 ? homeActiveJobs : [job], initialIndex: idx });
+                        }}
+                      />
 
-                  {canUserPostAndInteract(appUser) && (
-                    <PostBox avatar={appUser?.avatar} appUser={appUser} addToast={addToast} />
-                  )}
+                      {canUserPostAndInteract(appUser) && (
+                        <PostBox avatar={appUser?.avatar} appUser={appUser} addToast={addToast} />
+                      )}
 
 
-                  {/* ── Feed Control & Refresh Bar ── */}
-                  <div className="flex items-center justify-between px-4 py-2.5 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm">
-                    <div className="flex items-center gap-2">
-                      <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
-                      <span className="text-xs font-black text-slate-800 dark:text-slate-100">
-                        التغذية المباشرة
-                      </span>
-                      <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500">
-                        {selectedJobCategory === 'الكل' 
-                          ? `(${memoizedCombinedFeed.length} عنصر • يعرض ${Math.min(feedVisibleCount, memoizedCombinedFeed.length)})` 
-                          : `(${selectedJobCategory}: ${memoizedCombinedFeed.length} عنصر • يعرض ${Math.min(feedVisibleCount, memoizedCombinedFeed.length)})`}
-                      </span>
-                    </div>
-
-                    <button
-                      onClick={async () => {
-                        setIsRefreshingFeed(true);
-                        try {
-                          if (refreshData) await refreshData();
-                          addToast('تم تحديث الصفحة الرئيسية بنجاح 🔄');
-                        } finally {
-                          setIsRefreshingFeed(false);
-                        }
-                      }}
-                      disabled={isRefreshingFeed}
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 hover:bg-blue-600 hover:text-white text-xs font-black transition-all shadow-sm active:scale-95 disabled:opacity-50"
-                      title="تحديث التغذية الفورية"
-                    >
-                      <RefreshCw size={13} className={isRefreshingFeed ? 'animate-spin' : ''} />
-                      <span>تحديث التغذية</span>
-                    </button>
-                  </div>
-
-                  <div className="space-y-4 pb-36 md:pb-12">
-                    {memoizedCombinedFeed.length === 0 ? (
-                      <div className="text-center py-12 px-4 bg-white/80 dark:bg-slate-900/80 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm" dir="rtl">
-                        <div className="w-14 h-14 mx-auto mb-3 rounded-2xl bg-blue-50 dark:bg-blue-900/30 flex items-center justify-center text-blue-600 dark:text-blue-400">
-                          <Briefcase size={28} />
+                      {/* ── Feed Control & Refresh Bar ── */}
+                      <div className="flex items-center justify-between px-4 py-2.5 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm">
+                        <div className="flex items-center gap-2">
+                          <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
+                          <span className="text-xs font-black text-slate-800 dark:text-slate-100">
+                            التغذية المباشرة
+                          </span>
+                          <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500">
+                            {selectedJobCategory === 'الكل'
+                              ? `(${memoizedCombinedFeed.length} عنصر • يعرض ${Math.min(feedVisibleCount, memoizedCombinedFeed.length)})`
+                              : `(${selectedJobCategory}: ${memoizedCombinedFeed.length} عنصر • يعرض ${Math.min(feedVisibleCount, memoizedCombinedFeed.length)})`}
+                          </span>
                         </div>
-                        <h3 className="text-sm font-black text-slate-800 dark:text-slate-100 mb-1">
-                          لا توجد وظائف معروضة حالياً في قسم «{selectedJobCategory}»
-                        </h3>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
-                          يمكنك تصفح باقي الأقسام أو إعادة تعيين الفلتر لعرض جميع الوظائف
-                        </p>
+
                         <button
-                          onClick={() => setSelectedJobCategory('الكل')}
-                          className="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-black shadow-md hover:bg-blue-700 active:scale-95 transition-all"
+                          onClick={async () => {
+                            setIsRefreshingFeed(true);
+                            try {
+                              if (refreshData) await refreshData();
+                              addToast('تم تحديث الصفحة الرئيسية بنجاح 🔄');
+                            } finally {
+                              setIsRefreshingFeed(false);
+                            }
+                          }}
+                          disabled={isRefreshingFeed}
+                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 hover:bg-blue-600 hover:text-white text-xs font-black transition-all shadow-sm active:scale-95 disabled:opacity-50"
+                          title="تحديث التغذية الفورية"
                         >
-                          عرض جميع الوظائف
+                          <RefreshCw size={13} className={isRefreshingFeed ? 'animate-spin' : ''} />
+                          <span>تحديث التغذية</span>
                         </button>
                       </div>
-                    ) : (
-                      <>
-                        {visibleFeedItems.map((item: any, idx) => (
-                          <RecedeCard key={item.id}>
-                            {item.feedType === 'post' ? (
-                              <PostNewsCard
-                                post={item}
-                                delay={Math.min(idx * 0.03, 0.3)}
-                                onClick={() => {
-                                  const feedPosts = memoizedCombinedFeed.filter((it: any) => it.feedType === 'post');
-                                  const targetList = feedPosts.length > 0 ? feedPosts : [item];
-                                  const postIdx = Math.max(0, targetList.findIndex((p: any) => p.id === item.id));
-                                  setDetailFeed({
-                                    type: 'post',
-                                    items: targetList,
-                                    initialIndex: postIdx
-                                  });
-                                }}
-                                onAuthorClick={() => {
-                                  const found = allUsers.find(au => au.id === item.authorId);
-                                  if (found) setSelectedProfile(found);
-                                }}
-                                allUsers={allUsers}
-                                onEditPost={(p) => setEditingFeedPost(p)}
-                                onDeletePost={handleDeletePost}
-                              />
-                            ) : (
-                              <div className="px-1">
-                                <JobCard 
-                                  job={item} 
-                                  onClick={() => {
-                                    const feedJobs = memoizedCombinedFeed.filter((it: any) => it.feedType !== 'post');
-                                    const jobIdx = Math.max(0, feedJobs.findIndex((j: any) => j.id === item.id));
-                                    setDetailFeed({
-                                      type: 'job',
-                                      items: feedJobs,
-                                      initialIndex: jobIdx
-                                    });
-                                  }}
-                                  delay={Math.min(idx * 0.03, 0.3)}
-                                  onEditJob={(job) => setEditingFeedJob(job)}
-                                  onPublisherClick={(emp) => {
-                                    setSelectedProfile(emp);
-                                    setActiveTab('profile');
-                                  }}
-                                  onDeleteJob={handleDeleteJob}
-                                />
-                              </div>
-                            )}
-                          </RecedeCard>
-                        ))}
 
-                        {/* ⚡ Sentinel & Show More for Lazy-loaded Feed Windowing */}
-                        {feedVisibleCount < memoizedCombinedFeed.length && (
-                          <div ref={feedObserverRef} className="py-4 flex flex-col items-center justify-center gap-2">
+                      <div className="space-y-4 pb-36 md:pb-12">
+                        {memoizedCombinedFeed.length === 0 ? (
+                          <div className="text-center py-12 px-4 bg-white/80 dark:bg-slate-900/80 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm" dir="rtl">
+                            <div className="w-14 h-14 mx-auto mb-3 rounded-2xl bg-blue-50 dark:bg-blue-900/30 flex items-center justify-center text-blue-600 dark:text-blue-400">
+                              <Briefcase size={28} />
+                            </div>
+                            <h3 className="text-sm font-black text-slate-800 dark:text-slate-100 mb-1">
+                              لا توجد وظائف معروضة حالياً في قسم «{selectedJobCategory}»
+                            </h3>
+                            <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
+                              يمكنك تصفح باقي الأقسام أو إعادة تعيين الفلتر لعرض جميع الوظائف
+                            </p>
                             <button
-                              onClick={() => setFeedVisibleCount(prev => Math.min(prev + 10, memoizedCombinedFeed.length))}
-                              className="px-5 py-2.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-black text-slate-700 dark:text-slate-300 shadow-sm hover:bg-slate-50 dark:hover:bg-slate-800 transition-all flex items-center gap-2 cursor-pointer active:scale-95"
+                              onClick={() => setSelectedJobCategory('الكل')}
+                              className="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-black shadow-md hover:bg-blue-700 active:scale-95 transition-all"
                             >
-                              <span>عرض المزيد ({memoizedCombinedFeed.length - feedVisibleCount} متبقي)</span>
-                              <ChevronDown size={14} className="animate-bounce" />
+                              عرض جميع الوظائف
                             </button>
                           </div>
+                        ) : (
+                          <>
+                            {visibleFeedItems.map((item: any, idx) => (
+                              <RecedeCard key={item.id}>
+                                {item.feedType === 'post' ? (
+                                  <PostNewsCard
+                                    post={item}
+                                    delay={Math.min(idx * 0.03, 0.3)}
+                                    onClick={() => {
+                                      const feedPosts = memoizedCombinedFeed.filter((it: any) => it.feedType === 'post');
+                                      const targetList = feedPosts.length > 0 ? feedPosts : [item];
+                                      const postIdx = Math.max(0, targetList.findIndex((p: any) => p.id === item.id));
+                                      setDetailFeed({
+                                        type: 'post',
+                                        items: targetList,
+                                        initialIndex: postIdx
+                                      });
+                                    }}
+                                    onAuthorClick={() => {
+                                      const found = allUsers.find(au => au.id === item.authorId);
+                                      if (found) setSelectedProfile(found);
+                                    }}
+                                    allUsers={allUsers}
+                                    onEditPost={(p) => setEditingFeedPost(p)}
+                                    onDeletePost={handleDeletePost}
+                                  />
+                                ) : (
+                                  <div className="px-1">
+                                    <JobCard
+                                      job={item}
+                                      onClick={() => {
+                                        const feedJobs = memoizedCombinedFeed.filter((it: any) => it.feedType !== 'post');
+                                        const jobIdx = Math.max(0, feedJobs.findIndex((j: any) => j.id === item.id));
+                                        setDetailFeed({
+                                          type: 'job',
+                                          items: feedJobs,
+                                          initialIndex: jobIdx
+                                        });
+                                      }}
+                                      delay={Math.min(idx * 0.03, 0.3)}
+                                      onEditJob={(job) => setEditingFeedJob(job)}
+                                      onPublisherClick={(emp) => {
+                                        setSelectedProfile(emp);
+                                        setActiveTab('profile');
+                                      }}
+                                      onDeleteJob={handleDeleteJob}
+                                    />
+                                  </div>
+                                )}
+                              </RecedeCard>
+                            ))}
+
+                            {/* ⚡ Sentinel & Show More for Lazy-loaded Feed Windowing */}
+                            {feedVisibleCount < memoizedCombinedFeed.length && (
+                              <div ref={feedObserverRef} className="py-4 flex flex-col items-center justify-center gap-2">
+                                <button
+                                  onClick={() => setFeedVisibleCount(prev => Math.min(prev + 10, memoizedCombinedFeed.length))}
+                                  className="px-5 py-2.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-black text-slate-700 dark:text-slate-300 shadow-sm hover:bg-slate-50 dark:hover:bg-slate-800 transition-all flex items-center gap-2 cursor-pointer active:scale-95"
+                                >
+                                  <span>عرض المزيد ({memoizedCombinedFeed.length - feedVisibleCount} متبقي)</span>
+                                  <ChevronDown size={14} className="animate-bounce" />
+                                </button>
+                              </div>
+                            )}
+                          </>
                         )}
-                      </>
-                    )}
-                  </div>
+                      </div>
                     </>
                   )}
                 </>
@@ -1297,12 +1297,12 @@ function App() {
                   aria-hidden={activeTab !== 'jobs'}
                 >
                   <Suspense fallback={<TabSkeleton />}>
-                    <MissionsView 
-                      jobs={jobs} 
-                      appUser={appUser} 
+                    <MissionsView
+                      jobs={jobs}
+                      appUser={appUser}
                       allUsers={allUsers}
-                      addToast={addToast} 
-                      messages={messages} 
+                      addToast={addToast}
+                      messages={messages}
                       setActiveTab={setActiveTab}
                       initialSelectedJob={initialJobForMissions}
                       onClearInitialJob={() => setInitialJobForMissions(null)}
@@ -1341,7 +1341,7 @@ function App() {
                         }
                         setApplyingJob(job);
                         setIsApplying(false);
-                      }} 
+                      }}
                     />
                   </Suspense>
                 </div>
@@ -1387,15 +1387,15 @@ function App() {
                   aria-hidden={activeTab !== 'network'}
                 >
                   <Suspense fallback={<TabSkeleton />}>
-                    <NetworkView 
-                      users={allUsers} 
-                      appUser={appUser} 
-                      connections={connections} 
-                      onUserClick={setSelectedProfile} 
-                      onSyncSignal={handleSyncSignal} 
+                    <NetworkView
+                      users={allUsers}
+                      appUser={appUser}
+                      connections={connections}
+                      onUserClick={setSelectedProfile}
+                      onSyncSignal={handleSyncSignal}
                       onAcceptConnection={handleAcceptConnection}
                       onRejectConnection={handleRejectConnection}
-                      currentId={appUser?.id || ''} 
+                      currentId={appUser?.id || ''}
                       onMessageClick={async (id) => {
                         let targetUser = allUsers.find(x => String(x.id).toLowerCase() === String(id).toLowerCase());
                         if (!targetUser || !targetUser.name || targetUser.name === 'مستخدم' || targetUser.name === 'مستخدم محادثة') {
@@ -1405,13 +1405,13 @@ function App() {
                               targetUser = mapProfile(prof);
                               setAllUsers(prev => [...prev.filter(x => x.id !== id), targetUser!]);
                             }
-                          } catch {}
+                          } catch { }
                         }
                         if (targetUser) {
                           setSelectedChat(targetUser);
                           setActiveTab('messages');
                         }
-                      }} 
+                      }}
                     />
                   </Suspense>
                 </div>
@@ -1433,9 +1433,9 @@ function App() {
                   className="pb-safe-bottom px-1 md:px-0"
                 >
                   <Suspense fallback={<TabSkeleton />}>
-                    <CallsView 
-                      appUser={appUser} 
-                      allUsers={allUsers} 
+                    <CallsView
+                      appUser={appUser}
+                      allUsers={allUsers}
                       onStartCall={startCall}
                       onSelectChat={(u) => { setSelectedChat(u); setActiveTab('messages'); }}
                     />
@@ -1483,14 +1483,14 @@ function App() {
                     className={activeTab === 'messages' ? 'pb-safe-bottom md:pb-0 h-full' : 'hidden'}
                     aria-hidden={activeTab !== 'messages'}
                   >
-                    <MessagingView 
-                      messages={messages} 
-                      setMessages={setMessages} 
-                      currentUser={appUser} 
-                      allUsers={allUsers} 
-                      connections={connections} 
+                    <MessagingView
+                      messages={messages}
+                      setMessages={setMessages}
+                      currentUser={appUser}
+                      allUsers={allUsers}
+                      connections={connections}
                       notifications={notifications}
-                      selectedChat={selectedChat} 
+                      selectedChat={selectedChat}
                       onSelectChat={setSelectedChat}
                       selectedGroup={selectedGroup}
                       setSelectedGroup={setSelectedGroup}
@@ -1613,8 +1613,8 @@ function App() {
                   className="pb-safe-bottom px-1 md:px-0"
                 >
                   <Suspense fallback={<TabSkeleton />}>
-                    <AboutPage 
-                      onBack={() => setActiveTab('home')} 
+                    <AboutPage
+                      onBack={() => setActiveTab('home')}
                       appUser={appUser}
                       initialTab="support"
                       supportOnly={true}
@@ -1637,8 +1637,8 @@ function App() {
                   className="pb-safe-bottom px-1 md:px-0 will-change-transform"
                 >
                   <Suspense fallback={<TabSkeleton />}>
-                    <AboutPage 
-                      onBack={() => setActiveTab('home')} 
+                    <AboutPage
+                      onBack={() => setActiveTab('home')}
                       appUser={appUser}
                       onOpenChat={(supportUser: any) => {
                         setSelectedChat(supportUser);
@@ -1670,42 +1670,42 @@ function App() {
                 </motion.div>
               )}
             </>
-        </div>
+          </div>
 
-        {/* Right Column: Task Manager Card (Home only - Desktop) */}
-        {activeTab === 'home' && (
-          <IntelligenceCenter 
-            addToast={addToast} 
-            setShowAdmin={setShowAdmin} 
-            appUser={appUser} 
-            setSelectedProfile={setSelectedProfile} 
-          />
-        )}
-
-        <AnimatePresence mode="wait">
-          {relocatingPost && (
-            <RelocateModal
-              key="relocate-modal"
-              post={relocatingPost} connections={connections} allUsers={allUsers}
-              currentId={appUser?.id || ''} onClose={() => setRelocatingPost(null)}
-              onRelocate={(u) => { handleRelocateToUser(u, relocatingPost); setRelocatingPost(null); }}
+          {/* Right Column: Task Manager Card (Home only - Desktop) */}
+          {activeTab === 'home' && (
+            <IntelligenceCenter
+              addToast={addToast}
+              setShowAdmin={setShowAdmin}
+              appUser={appUser}
+              setSelectedProfile={setSelectedProfile}
             />
           )}
-        </AnimatePresence>
 
-        {/* DetailFeedPage moved outside main to avoid z-index conflict with MobileNav */}
+          <AnimatePresence mode="wait">
+            {relocatingPost && (
+              <RelocateModal
+                key="relocate-modal"
+                post={relocatingPost} connections={connections} allUsers={allUsers}
+                currentId={appUser?.id || ''} onClose={() => setRelocatingPost(null)}
+                onRelocate={(u) => { handleRelocateToUser(u, relocatingPost); setRelocatingPost(null); }}
+              />
+            )}
+          </AnimatePresence>
 
-        <AnimatePresence mode="wait">
-          {sharingJob && (
-            <QuickShareJobModal
-              key="share-job-modal"
-              job={sharingJob} connections={connections} allUsers={allUsers}
-              currentId={appUser?.id || ''} onClose={() => setSharingJob(null)}
-              onShare={(u) => handleShareJobToUser(u, sharingJob)}
-            />
-          )}
-        </AnimatePresence>
-      </main>
+          {/* DetailFeedPage moved outside main to avoid z-index conflict with MobileNav */}
+
+          <AnimatePresence mode="wait">
+            {sharingJob && (
+              <QuickShareJobModal
+                key="share-job-modal"
+                job={sharingJob} connections={connections} allUsers={allUsers}
+                currentId={appUser?.id || ''} onClose={() => setSharingJob(null)}
+                onShare={(u) => handleShareJobToUser(u, sharingJob)}
+              />
+            )}
+          </AnimatePresence>
+        </main>
       )}
 
       {/* ── Full-screen overlays: rendered OUTSIDE <main> at root level to be above MobileNav ── */}
@@ -1945,15 +1945,15 @@ function App() {
             onLike={handleLike}
             onAddComment={handleAddComment}
             onEcho={handleEchoPost}
-            onShareToGroup={(p) => { 
-               setSharedPost(p); 
-               setActiveTab('messages'); 
-               setSelectedPostDetail(null);
-               addToast('تمت إضافة المنشور للمشاركة في المجموعات 🌐'); 
+            onShareToGroup={(p) => {
+              setSharedPost(p);
+              setActiveTab('messages');
+              setSelectedPostDetail(null);
+              addToast('تمت إضافة المنشور للمشاركة في المجموعات 🌐');
             }}
             onRelocate={(p) => {
-               setRelocatingPost(p);
-               setSelectedPostDetail(null);
+              setRelocatingPost(p);
+              setSelectedPostDetail(null);
             }}
             allUsers={allUsers}
             addToast={addToast}
@@ -2025,7 +2025,7 @@ function App() {
               <div>
                 <h3 className="text-base font-black text-slate-900 dark:text-white">حذف الوظيفة</h3>
                 <p className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                  هل أنت متأكد من حذف هذه الوظيفة؟<br/>لا يمكن التراجع عن هذا الإجراء.
+                  هل أنت متأكد من حذف هذه الوظيفة؟<br />لا يمكن التراجع عن هذا الإجراء.
                 </p>
               </div>
               <div className="flex gap-3 pt-1">
@@ -2045,7 +2045,7 @@ function App() {
                 >
                   {deletingFeedJob && (
                     <svg className="animate-spin" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                      <path d="M21 12a9 9 0 1 1-6.219-8.56"/>
+                      <path d="M21 12a9 9 0 1 1-6.219-8.56" />
                     </svg>
                   )}
                   {deletingFeedJob ? 'جارٍ الحذف...' : 'نعم، احذف'}
