@@ -12,6 +12,7 @@ import { getJobCategory, isJobActive } from '../lib/utils/jobCategoryUtils';
 import { mockDataService } from '../lib/services/mockDataService';
 import { resetStuckLocksAndQueues, ensureFreshSession } from '../lib/services/sessionRecovery';
 import { mapRawNotification } from '../lib/utils/notifications';
+import { getRealContactEmail } from '../lib/utils/contact';
 
 interface AppContextType {
   // Auth State
@@ -2151,17 +2152,44 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               email: u.email || '',
               phone: u.user_metadata?.phone || '',
               role: u.user_metadata?.role || '',
+              title: u.user_metadata?.title || '',
+              display_title: u.user_metadata?.display_title || u.user_metadata?.title || '',
+              company_name: u.user_metadata?.company_name || '',
+              location: u.user_metadata?.location || '',
             });
             const retry = await authService.getProfile(u.id);
             profile = retry.data;
           }
 
           if (profile) {
-            // ✅ إذا اختار المستخدم دوراً محدداً أثناء التسجيل (مثلاً باحث عن عمل)، نضمن اعتماده وتحديث قاعدة البيانات
+            const metaPatch: Record<string, any> = {};
             if (u.user_metadata?.role && profile.role !== u.user_metadata.role && !isUserAdmin(profile)) {
               profile.role = u.user_metadata.role;
+              metaPatch.role = u.user_metadata.role;
+            }
+            if (u.user_metadata?.title && !profile.title) {
+              profile.title = u.user_metadata.title;
+              metaPatch.title = u.user_metadata.title;
+            }
+            if ((u.user_metadata?.display_title || u.user_metadata?.title) && !profile.display_title) {
+              profile.display_title = u.user_metadata.display_title || u.user_metadata.title;
+              metaPatch.display_title = profile.display_title;
+            }
+            if (u.user_metadata?.company_name && !profile.company_name) {
+              profile.company_name = u.user_metadata.company_name;
+              metaPatch.company_name = u.user_metadata.company_name;
+            }
+            if (u.user_metadata?.location && !profile.location) {
+              profile.location = u.user_metadata.location;
+              metaPatch.location = u.user_metadata.location;
+            }
+            if (u.user_metadata?.phone && !profile.phone) {
+              profile.phone = u.user_metadata.phone;
+              metaPatch.phone = u.user_metadata.phone;
+            }
+            if (Object.keys(metaPatch).length > 0) {
               try {
-                await supabase.from('profiles').update({ role: u.user_metadata.role }).eq('id', u.id);
+                await supabase.from('profiles').update(metaPatch as any).eq('id', u.id);
               } catch (_) {}
             }
 

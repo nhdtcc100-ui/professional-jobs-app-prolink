@@ -7,6 +7,7 @@ import {
   FileText,
   Globe,
   Phone,
+  Mail,
   CheckCircle2,
   Loader2,
   AlertCircle,
@@ -502,6 +503,22 @@ export const ProfileEditView: React.FC<ProfileEditViewProps> = ({
                 <span>{fieldErrors.phone}</span>
               </div>
             )}
+          </div>
+          <div>
+            <label htmlFor="edit-email" className={labelClass}>البريد الإلكتروني للتواصل</label>
+            <div className="relative">
+              <Mail size={16} className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-300 pointer-events-none" />
+              <input
+                id="edit-email"
+                name="email"
+                type="email"
+                className={`${inputClass} pr-10 ${fieldErrors.email ? 'border-red-400 focus:border-red-500 focus:ring-red-100' : ''}`}
+                value={(formData.email && !String(formData.email).includes('@prolink.')) ? formData.email : ''}
+                onChange={e => handleSecureFieldChange('email', 'البريد الإلكتروني', e.target.value)}
+                placeholder="name@domain.com"
+                dir="ltr"
+              />
+            </div>
           </div>
           <div>
             <label htmlFor="edit-location" className={labelClass}>المدينة / الموقع</label>

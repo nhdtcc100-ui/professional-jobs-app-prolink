@@ -7,7 +7,7 @@ import {
 import { supabase } from '../../../lib/supabase';
 import { AppUser } from '../../../types';
 import { mockDataService } from '../../../lib/services/mockDataService';
-import { openContactMenu } from '../../../lib/utils/contact';
+import { openContactMenu, hasAnyContactChannel } from '../../../lib/utils/contact';
 
 interface ServicesViewProps {
   appUser: AppUser | null;
@@ -130,9 +130,10 @@ const ServiceCard: React.FC<{
                   onRequireAuth('سجّل الدخول للتواصل مع مزودي الخدمات 💬');
                   return;
                 }
-                if (provider.phone || (provider as any)?.website) {
+                if (hasAnyContactChannel({ phone: provider.phone, email: provider.email, website: (provider as any)?.website })) {
                   openContactMenu({
                     phone: provider.phone,
+                    email: provider.email,
                     name: provider.name,
                     website: (provider as any)?.website,
                     cvUrl: (provider as any)?.cv_url || provider.cvUrl

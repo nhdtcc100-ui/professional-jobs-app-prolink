@@ -47,7 +47,7 @@ export function buildProfileWithSyncedCv(
     location: profileUpdates.location !== undefined ? profileUpdates.location : (existingCv.location || currentUser?.location || ''),
     bio: profileUpdates.bio !== undefined ? profileUpdates.bio : (existingCv.bio || currentUser?.bio || ''),
     phone: profileUpdates.phone !== undefined ? profileUpdates.phone : (existingCv.phone || currentUser?.phone || ''),
-    email: existingCv.email || currentUser?.email || '',
+    email: profileUpdates.email !== undefined ? profileUpdates.email : (existingCv.email || currentUser?.email || ''),
     education: profileUpdates.education !== undefined ? profileUpdates.education : (existingCv.education || currentUser?.education || ''),
     skills: profileUpdates.skills !== undefined ? profileUpdates.skills : (existingCv.skills || currentUser?.skills || []),
     updatedAt: now,

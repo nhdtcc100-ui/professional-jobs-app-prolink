@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Mail, Phone, Lock, User, ArrowRight, ShieldCheck, Sparkles, CheckCircle, AlertCircle, Wrench, Building2, MapPin, FileQuestion } from "lucide-react";
+import { Mail, Phone, Lock, User, ArrowRight, ShieldCheck, Sparkles, CheckCircle, AlertCircle, Wrench, Building2, MapPin, FileQuestion, Briefcase } from "lucide-react";
 import { GlassCard } from "../ui";
 import { BrandLogo3D } from "../common/BrandLogo3D";
 import { authService, unifiedAuth } from "../../lib/services/authService";
@@ -29,6 +29,7 @@ export const AuthView: React.FC<AuthViewProps> = ({ onSuccess, handleGoogleLogin
   // حقول إضافية للمنظومة الجديدة
   const [location, setLocation] = useState("");
   const [companyName, setCompanyName] = useState("");
+  const [jobTitle, setJobTitle] = useState("");
 
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
@@ -137,43 +138,72 @@ export const AuthView: React.FC<AuthViewProps> = ({ onSuccess, handleGoogleLogin
 
     try {
       let finalName = sanitizeInput(name, 100);
-      let displayTitle = '';
+      const cleanCompany = selectedRole === 'employer' ? sanitizeInput(companyName, 100) : '';
+      const cleanLocation = sanitizeInput(location, 100);
+      const cleanJobTitle = sanitizeInput(jobTitle, 120);
 
-      if (selectedRole === 'seeker') {
-        displayTitle = finalName;
-      } else if (selectedRole === 'employer') {
-        finalName = name || companyName;
-        displayTitle = finalName;
+      if (selectedRole === 'employer' && !finalName) {
+        finalName = cleanCompany;
       }
 
-      const res: any = await unifiedAuth(identifier, password, finalName, mode, selectedRole);
+      const rawId = identifier.trim();
+      const isEmailSignup = rawId.includes('@');
+      let normalizedPhone = '';
+      if (!isEmailSignup) {
+        normalizedPhone = rawId.replace(/\D/g, '');
+        if (normalizedPhone.startsWith('00964')) normalizedPhone = normalizedPhone.slice(5);
+        else if (normalizedPhone.startsWith('964')) normalizedPhone = normalizedPhone.slice(3);
+        if (normalizedPhone.startsWith('7') && normalizedPhone.length === 10) normalizedPhone = '0' + normalizedPhone;
+      }
+      const contactEmail = isEmailSignup ? rawId.toLowerCase() : `${normalizedPhone}@prolink.internal`;
+
+      const signupMeta = mode === 'signup'
+        ? {
+            title: cleanJobTitle,
+            display_title: cleanJobTitle,
+            company_name: cleanCompany,
+            location: cleanLocation,
+            phone: normalizedPhone,
+            email: contactEmail,
+          }
+        : {};
+
+      const res: any = await unifiedAuth(identifier, password, finalName, mode, selectedRole, signupMeta);
 
       if (res?.error) {
         setError(res.error.message || "حدث خطأ أثناء الاتصال، يرجى المحاولة لاحقاً");
       } else {
-        // حفظ الدور المحدد والبيانات الإضافية فوراً في البروفايل (فقط عند إنشاء حساب جديد)
+        // حفظ الدور المحدد وبيانات التسجيل فوراً في البروفايل (فقط عند إنشاء حساب جديد)
         if (mode === "signup") {
           const registeredUserId = res?.data?.user?.id;
           if (registeredUserId) {
             try {
               await authService.selectRole(registeredUserId, selectedRole, {
-                location: sanitizeInput(location, 100) || null,
-                company_name: selectedRole === 'employer' ? sanitizeInput(companyName, 100) : null,
-                display_title: displayTitle || null,
+                full_name: finalName,
+                location: cleanLocation || null,
+                company_name: cleanCompany || null,
+                title: cleanJobTitle || null,
+                display_title: cleanJobTitle || null,
+                phone: normalizedPhone || null,
+                email: contactEmail || null,
                 specialty: null,
                 freelancer_type: null,
                 home_address: null,
                 service_request: null,
               });
-              // تحديث حالة المستخدم محلياً فوراً لمنع أي تضارب مع كاش الجلسة
+              // تحديث حالة المستخدم محلياً فوراً لتظهر كافة البيانات في الملف الشخصي
               const freshUserObj = {
                 id: registeredUserId,
                 name: finalName,
-                email: identifier.includes('@') ? identifier.trim() : `${identifier.trim()}@prolink.internal`,
+                email: contactEmail,
+                phone: normalizedPhone,
                 role: selectedRole,
-                location: sanitizeInput(location, 100) || '',
-                companyName: selectedRole === 'employer' ? sanitizeInput(companyName, 100) : '',
-                displayTitle: displayTitle || '',
+                location: cleanLocation || '',
+                companyName: cleanCompany || '',
+                company_name: cleanCompany || '',
+                title: cleanJobTitle || '',
+                displayTitle: cleanJobTitle || '',
+                display_title: cleanJobTitle || '',
               };
               try {
                 localStorage.setItem('prolink_cached_user', JSON.stringify(freshUserObj));
@@ -380,6 +410,27 @@ export const AuthView: React.FC<AuthViewProps> = ({ onSuccess, handleGoogleLogin
                       <span>{nameError}</span>
                     </div>
                   )}
+                </div>
+
+                {/* حقل المسمى الوظيفي / التخصص */}
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-200 mb-1">
+                    {selectedRole === 'employer' ? 'المسمى الوظيفي / مجال العمل' : 'المسمى الوظيفي / التخصص'}
+                  </label>
+                  <div className="relative">
+                    <Briefcase className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500" size={16} />
+                    <input
+                      type="text"
+                      value={jobTitle}
+                      onChange={(e) => setJobTitle(e.target.value)}
+                      placeholder={
+                        selectedRole === 'employer'
+                          ? "مثال: مدير الموارد البشرية / تقنية المعلومات"
+                          : "مثال: مهندس برمجيات، مصمم، محاسب"
+                      }
+                      className="w-full bg-slate-50/80 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2.5 pr-10 pl-4 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:bg-white dark:focus:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-400 font-semibold"
+                    />
+                  </div>
                 </div>
 
                 {/* حقل الموقع الجغرافي */}

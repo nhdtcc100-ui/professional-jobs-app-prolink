@@ -314,6 +314,7 @@ export const profileService = {
     if (updates.workExperiences !== undefined)  dbUpdates.work_experiences = updates.workExperiences;
     if (updates.work_experiences !== undefined) dbUpdates.work_experiences = updates.work_experiences;
     if (updates.phone !== undefined)       dbUpdates.phone         = updates.phone;
+    if (updates.email !== undefined)       dbUpdates.email         = updates.email;
     if (updates.cvUrl !== undefined)      dbUpdates.cv_url        = updates.cvUrl;
     if (updates.cv_url !== undefined)     dbUpdates.cv_url        = updates.cv_url;
     if (updates.cv_data !== undefined)     dbUpdates.cv_data       = updates.cv_data;

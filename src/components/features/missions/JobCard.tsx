@@ -170,7 +170,7 @@ export const JobCard = React.memo(({ job, onClick, delay = 0, compact = false, m
         animate={{ opacity: 1, x: 0 }}
         transition={{ delay: Math.min(delay, 0.3), duration: 0.3 }}
         onClick={() => onClick(job)}
-        className={`group bg-white dark:bg-slate-800/90 border rounded-[1.5rem] overflow-hidden cursor-pointer transition-all duration-300 active:scale-[0.99] flex items-center p-3 gap-4 border-slate-100 dark:border-slate-700 hover:shadow-md hover:border-blue-100 dark:hover:border-blue-900 diwani-neon-card ${!isActive && 'opacity-70'}`}
+        className={`group bg-white dark:bg-slate-800/90 border rounded-[1.5rem] overflow-hidden cursor-pointer transition-all duration-300 active:scale-[0.99] flex items-center p-3 gap-4 border-slate-100 dark:border-slate-700 hover:shadow-md hover:border-blue-100 dark:hover:border-blue-900 diwani-neon-card diwani-neon-card--compact ${!isActive && 'opacity-70'}`}
       >        <div className="w-12 h-12 rounded-xl border border-slate-100 dark:border-slate-700 overflow-hidden bg-slate-50 dark:bg-slate-900 shrink-0">
           <img src={avatarUrl} alt={job.company} className="w-full h-full object-cover" />
         </div>

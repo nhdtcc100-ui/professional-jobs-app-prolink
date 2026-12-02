@@ -698,10 +698,12 @@ button, a, input, select, textarea {
 .diwani-neon-card::before {
   content: '';
   position: absolute;
-  bottom: -10px;
-  left: -8px;
-  width: 175px;
-  height: 142px;
+  bottom: max(-8px, -4%);
+  left: max(-6px, -2%);
+  width: clamp(68px, 26%, 168px);
+  max-height: 74%;
+  aspect-ratio: 680 / 518;
+  height: auto;
   background-image: url('./assets/amal-watermark.png');
   background-size: contain;
   background-repeat: no-repeat;
@@ -717,6 +719,15 @@ button, a, input, select, textarea {
   transition: opacity 0.45s cubic-bezier(0.16, 1, 0.3, 1),
               filter 0.45s cubic-bezier(0.16, 1, 0.3, 1),
               transform 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.diwani-neon-card--compact::before {
+  bottom: -2px;
+  left: 4px;
+  width: clamp(50px, 16%, 90px);
+  max-height: 82%;
+  aspect-ratio: 680 / 518;
+  height: auto;
 }
 
 .dark .metal-watermark::before,

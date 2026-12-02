@@ -13,7 +13,7 @@ import { AppUser } from '../../../types';
 import { sanitizeInput } from '../../../lib/utils/sanitize';
 import { GlassCard, CloseButton } from '../../ui';
 import { useAppContext } from '../../../contexts/AppContext';
-import { openContactMenu, telUrl, whatsappUrl } from '../../../lib/utils/contact';
+import { openContactMenu, hasAnyContactChannel, telUrl, whatsappUrl } from '../../../lib/utils/contact';
 import { openCv, downloadCv } from '../../../lib/utils/cv';
 import { Capacitor } from '@capacitor/core';
 import { Filesystem, Directory } from '@capacitor/filesystem';
@@ -1462,7 +1462,7 @@ function ApplicationsListViewContent({
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     const targetEmployer = allUsers.find(u => u.id === (app as any).employer_id);
-                                    openContactMenu({ phone: targetEmployer?.phone, name: targetEmployer?.name, website: (targetEmployer as any)?.website });
+                                    openContactMenu({ phone: targetEmployer?.phone, email: targetEmployer?.email, name: targetEmployer?.name, website: (targetEmployer as any)?.website });
                                   }}
                                   className="py-2.5 px-3 bg-emerald-600 text-white rounded-xl text-[10px] font-black flex items-center justify-center gap-1.5 shadow-md shadow-emerald-500/20 active:scale-95 cursor-pointer"
                                 >
@@ -2220,9 +2220,9 @@ function ApplicationsListViewContent({
                                       <MessageSquare size={16} /> دردشة فورية
                                     </button>
                                   )}
-                                  {!canUseMessaging && app.applicant_data?.phone && (
+                                  {!canUseMessaging && hasAnyContactChannel({ phone: app.applicant_data?.phone, email: app.applicant_data?.email }) && (
                                     <button
-                                      onClick={() => openContactMenu({ phone: app.applicant_data?.phone, name: app.applicant_data?.name, cvUrl: app.cv_url || (app.applicant_data as any)?.cvUrl })}
+                                      onClick={() => openContactMenu({ phone: app.applicant_data?.phone, email: app.applicant_data?.email, name: app.applicant_data?.name, cvUrl: app.cv_url || (app.applicant_data as any)?.cvUrl })}
                                       title="تواصل"
                                       className="flex-1 min-w-[130px] py-4 bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl text-xs font-black transition-all flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/25 active:scale-95 cursor-pointer"
                                     >
@@ -2377,11 +2377,11 @@ function ApplicationsListViewContent({
                                     </button>
                                   );
                                 }
-                                if (targetEmployer?.phone) {
+                                if (targetEmployer && hasAnyContactChannel({ phone: targetEmployer.phone, email: targetEmployer.email, website: (targetEmployer as any)?.website })) {
                                   return (
                                     <button
                                       type="button"
-                                      onClick={() => openContactMenu({ phone: targetEmployer.phone, name: targetEmployer.name, website: (targetEmployer as any)?.website })}
+                                      onClick={() => openContactMenu({ phone: targetEmployer.phone, email: targetEmployer.email, name: targetEmployer.name, website: (targetEmployer as any)?.website })}
                                       className="flex-1 min-w-[140px] py-3.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl text-xs font-black transition-all flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/25 active:scale-95 cursor-pointer"
                                     >
                                       <Phone size={16} /> تواصل مع الشركة

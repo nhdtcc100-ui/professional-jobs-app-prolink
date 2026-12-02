@@ -34,6 +34,15 @@ import { sanitizeInput, validateEmail, validatePassword } from '../security/inpu
  * 7. المستخدم يدخل التطبيق ✅
  */
 
+export interface SignupProfileMeta {
+  title?: string;
+  display_title?: string;
+  company_name?: string;
+  location?: string;
+  phone?: string;
+  email?: string;
+}
+
 export const authService = {
   // ── Google OAuth ────────────────────────────────────────────────────────────
   async googleLogin() {
@@ -112,9 +121,19 @@ export const authService = {
    * - المستخدم يُوجَّه لرسالة "تحقق من بريدك"
    * - بعد التأكيد: onAuthStateChange → شاشة اختيار الدور
    */
-  async emailSignUp(email: string, pass: string, name?: string, role: string = '') {
+  async emailSignUp(
+    email: string,
+    pass: string,
+    name?: string,
+    role: string = '',
+    extraMeta: SignupProfileMeta = {}
+  ) {
     const cleanEmail = sanitizeInput(email, 255).toLowerCase();
     const cleanName = name ? sanitizeInput(name, 100) : cleanEmail.split('@')[0];
+    const cleanTitle = extraMeta.title ? sanitizeInput(extraMeta.title, 120) : '';
+    const cleanCompany = extraMeta.company_name ? sanitizeInput(extraMeta.company_name, 100) : '';
+    const cleanLocation = extraMeta.location ? sanitizeInput(extraMeta.location, 100) : '';
+    const cleanPhone = extraMeta.phone ? sanitizeInput(extraMeta.phone, 30) : '';
 
     // Validate
     const emailCheck = validateEmail(cleanEmail);
@@ -130,7 +149,11 @@ export const authService = {
         data: {
           full_name: cleanName,
           role: role || 'seeker',
-          phone: '',
+          phone: cleanPhone,
+          title: cleanTitle,
+          display_title: cleanTitle,
+          company_name: cleanCompany,
+          location: cleanLocation,
           avatar_url: null,
         },
         emailRedirectTo: `${window.location.origin}`,
@@ -139,13 +162,17 @@ export const authService = {
 
     if (error) throw error;
 
-    // ── تحقق من حالة البريد وضمان إنشاء البروفايل فوراً ──────────────────────
+    // ── تحقق من حالة البريد وضمان إنشاء البروفايل فوراً بكافة البيانات ──────
     if (data.user) {
       await authService.ensureProfile(data.user.id, {
         name: cleanName,
         email: cleanEmail,
-        phone: '',
-        role: role || 'seeker'
+        phone: cleanPhone,
+        role: role || 'seeker',
+        title: cleanTitle,
+        display_title: cleanTitle,
+        company_name: cleanCompany,
+        location: cleanLocation,
       });
     }
 
@@ -154,36 +181,65 @@ export const authService = {
 
   // ── Helper: ضمان وجود الـ Profile (Defense in Depth) ────────────────────────
   /**
-   * إذا فشل الـ Trigger لأي سبب، هذه الدالة تضمن إنشاء الـ profile.
-   * تُستدعى من onAuthStateChange عند عدم وجود profile.
+   * إذا فشل الـ Trigger لأي سبب، هذه الدالة تضمن إنشاء الـ profile وتعبئة حقول التسجيل.
+   * تُستدعى من onAuthStateChange أو فور التسجيل عند وجود Trigger أنشأ صفاً مبدئياً.
    */
   async ensureProfile(
     userId: string,
-    userData: { name: string; email: string; phone?: string; role?: string }
+    userData: {
+      name: string;
+      email: string;
+      phone?: string;
+      role?: string;
+      title?: string;
+      display_title?: string;
+      company_name?: string;
+      location?: string;
+    }
   ): Promise<void> {
     try {
-      // تحقق أولاً إذا كان موجوداً
       const { data: existing } = await supabase
         .from('profiles')
-        .select('id, role')
+        .select('id, role, name, email, phone, title, display_title, company_name, location')
         .eq('id', userId)
-        .maybeSingle();
+        .maybeSingle() as any;
+
+      const patch: Record<string, any> = {};
+      if (userData.role && (!existing || existing.role !== userData.role)) patch.role = userData.role;
+      if (userData.name && (!existing?.name || existing.name === 'مستخدم' || existing.name === 'مستخدم جديد')) {
+        patch.name = sanitizeInput(userData.name, 100);
+      }
+      if (userData.email && (!existing?.email)) patch.email = userData.email;
+      if (userData.phone && (!existing?.phone)) patch.phone = sanitizeInput(userData.phone, 30);
+      if (userData.title && (!existing?.title)) patch.title = sanitizeInput(userData.title, 120);
+      if ((userData.display_title || userData.title) && (!existing?.display_title)) {
+        patch.display_title = sanitizeInput(userData.display_title || userData.title || '', 120);
+      }
+      if (userData.company_name && (!existing?.company_name)) {
+        patch.company_name = sanitizeInput(userData.company_name, 100);
+      }
+      if (userData.location && (!existing?.location)) {
+        patch.location = sanitizeInput(userData.location, 100);
+      }
 
       if (existing) {
-        // إذا كان الحساب موجوداً ولكن الدور فارغ أو تم تحديد دور جديد أثناء التسجيل
-        if (userData.role && existing.role !== userData.role) {
-          await supabase.from('profiles').update({ role: userData.role }).eq('id', userId);
+        if (Object.keys(patch).length > 0) {
+          await supabase.from('profiles').update(patch as any).eq('id', userId);
         }
         return;
       }
 
-      // إنشاء profile مع الدور المختار
+      // إنشاء profile جديد مع كافة بيانات التسجيل
       await supabase.from('profiles').insert({
         id: userId,
         name: sanitizeInput(userData.name, 100),
         email: userData.email,
         phone: userData.phone || '',
         role: userData.role || 'seeker',
+        title: userData.title ? sanitizeInput(userData.title, 120) : '',
+        display_title: (userData.display_title || userData.title) ? sanitizeInput(userData.display_title || userData.title || '', 120) : '',
+        company_name: userData.company_name ? sanitizeInput(userData.company_name, 100) : '',
+        location: userData.location ? sanitizeInput(userData.location, 100) : '',
         is_pro: false,
         bio: ''
       } as any);
@@ -205,7 +261,8 @@ export const authService = {
     pass: string,
     name?: string,
     role: string = '',
-    mode: 'login' | 'signup' = 'login'
+    mode: 'login' | 'signup' = 'login',
+    extraMeta: SignupProfileMeta = {}
   ) {
     let cleanPhone = phone.replace(/\D/g, '');
     if (cleanPhone.startsWith('00964')) {
@@ -288,6 +345,10 @@ export const authService = {
 
     const primaryInternalEmail = `${cleanPhone}@prolink.internal`;
 
+    const cleanTitle = extraMeta.title ? sanitizeInput(extraMeta.title, 120) : '';
+    const cleanCompany = extraMeta.company_name ? sanitizeInput(extraMeta.company_name, 100) : '';
+    const cleanLocation = extraMeta.location ? sanitizeInput(extraMeta.location, 100) : '';
+
     const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
       email: primaryInternalEmail,
       password: pass,
@@ -296,6 +357,10 @@ export const authService = {
           full_name: sanitizeInput(name || 'مستخدم جديد', 100),
           role: role || 'seeker',
           phone: cleanPhone,
+          title: cleanTitle,
+          display_title: cleanTitle,
+          company_name: cleanCompany,
+          location: cleanLocation,
           avatar_url: null,
         },
       }
@@ -319,6 +384,10 @@ export const authService = {
         email: primaryInternalEmail,
         phone: cleanPhone,
         role: role || 'seeker',
+        title: cleanTitle,
+        display_title: cleanTitle,
+        company_name: cleanCompany,
+        location: cleanLocation,
       });
     }
 
@@ -343,8 +412,14 @@ export const authService = {
     userData: Record<string, unknown> = {}
   ) {
     const extraUpdates: Record<string, any> = {};
+    if (userData.full_name) extraUpdates.name = sanitizeInput(userData.full_name as string, 100);
+    if (userData.name) extraUpdates.name = sanitizeInput(userData.name as string, 100);
+    if (userData.title) extraUpdates.title = sanitizeInput(userData.title as string, 120);
     if (userData.display_title) extraUpdates.display_title = sanitizeInput(userData.display_title as string, 120);
     if (userData.displayTitle) extraUpdates.display_title = sanitizeInput(userData.displayTitle as string, 120);
+    if (!extraUpdates.title && extraUpdates.display_title) extraUpdates.title = extraUpdates.display_title;
+    if (userData.company_name) extraUpdates.company_name = sanitizeInput(userData.company_name as string, 100);
+    if (userData.companyName) extraUpdates.company_name = sanitizeInput(userData.companyName as string, 100);
     if (userData.specialty) extraUpdates.specialty = sanitizeInput(userData.specialty as string, 100);
     if (userData.freelancer_type) extraUpdates.freelancer_type = userData.freelancer_type;
     if (userData.freelancerType) extraUpdates.freelancer_type = userData.freelancerType;
@@ -354,6 +429,7 @@ export const authService = {
     if (userData.serviceRequest) extraUpdates.service_request = sanitizeInput(userData.serviceRequest as string, 500);
     if (userData.location) extraUpdates.location = sanitizeInput(userData.location as string, 100);
     if (userData.phone) extraUpdates.phone = sanitizeInput(userData.phone as string, 30);
+    if (userData.email) extraUpdates.email = sanitizeInput(userData.email as string, 255);
 
     // مزامنة البيانات أيضاً في auth.users metadata
     try {
@@ -432,7 +508,8 @@ export const unifiedAuth = async (
   pass: string, 
   name?: string, 
   mode: "login" | "signup" = "login",
-  role: 'seeker' | 'employer' | 'freelancer' = 'seeker'
+  role: 'seeker' | 'employer' | 'freelancer' = 'seeker',
+  extraMeta: SignupProfileMeta = {}
 ) => {
   const cleanId = identifier.trim();
   const isEmail = cleanId.includes("@");
@@ -444,10 +521,10 @@ export const unifiedAuth = async (
       if (!name || name.trim().length < 2) {
         throw new Error("الاسم الكامل مطلوب وإنشائه يتطلب حرفين على الأقل");
       }
-      return authService.emailSignUp(cleanId, pass, name, role);
+      return authService.emailSignUp(cleanId, pass, name, role, extraMeta);
     }
   } else {
-    return authService.phoneAuth(cleanId, pass, name, role, mode);
+    return authService.phoneAuth(cleanId, pass, name, role, mode, extraMeta);
   }
 };
 

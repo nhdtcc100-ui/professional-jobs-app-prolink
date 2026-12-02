@@ -1,11 +1,11 @@
 import { safeVibrate } from '../../../lib/utils/haptics';
-import { openContactMenu } from '../../../lib/utils/contact';
+import { openContactMenu, getRealContactEmail, hasAnyContactChannel, isInternalPlaceholderEmail } from '../../../lib/utils/contact';
 import { openCv } from '../../../lib/utils/cv';
 import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import {
-  User, Briefcase, MapPin, Phone, Lock, FileText, Pencil,
+  User, Briefcase, MapPin, Phone, Mail, Lock, FileText, Pencil,
   ChevronsLeft, Upload, Download, Eye, CheckCircle2, Loader2,
   X, ExternalLink, Camera, RefreshCw,
   EyeOff, AlertCircle, WifiOff, KeyRound, ChevronDown, ChevronUp,
@@ -94,6 +94,7 @@ export function ModernProfileView({
   const [location, setLocation] = useState(activeProfile?.location || '');
   const [bio, setBio] = useState(activeProfile?.bio || '');
   const [phone, setPhone] = useState(activeProfile?.phone || '');
+  const [contactEmail, setContactEmail] = useState(() => getRealContactEmail(activeProfile?.email));
   const [avatar, setAvatar] = useState(
     activeProfile?.avatar || (activeProfile as any)?.avatar_url ||
     `https://ui-avatars.com/api/?name=${encodeURIComponent(activeProfile?.name || 'User')}&background=0a66c2&color=fff`
@@ -184,6 +185,7 @@ export function ModernProfileView({
     setLocation(src.location || '');
     setBio(src.bio || '');
     setPhone(src.phone || '');
+    setContactEmail(getRealContactEmail(src.email));
     setAvatar(
       src.avatar || (src as any)?.avatar_url ||
       `https://ui-avatars.com/api/?name=${encodeURIComponent(src.name || 'User')}&background=0a66c2&color=fff`
@@ -202,6 +204,7 @@ export function ModernProfileView({
     profile?.location,
     profile?.bio,
     profile?.phone,
+    profile?.email,
     profile?.avatar,
     (profile as any)?.avatar_url,
     (profile as any)?.coverUrl,
@@ -218,6 +221,7 @@ export function ModernProfileView({
     appUser?.location,
     appUser?.bio,
     appUser?.phone,
+    appUser?.email,
     appUser?.avatar,
     (appUser as any)?.avatar_url,
     (appUser as any)?.coverUrl,
@@ -238,6 +242,7 @@ export function ModernProfileView({
       if (detail.location !== undefined) setLocation(detail.location);
       if (detail.bio !== undefined) setBio(detail.bio);
       if (detail.phone !== undefined) setPhone(detail.phone);
+      if (detail.email !== undefined) setContactEmail(getRealContactEmail(detail.email));
     };
     window.addEventListener('prolink_cv_updated', onCvUpdated);
     return () => window.removeEventListener('prolink_cv_updated', onCvUpdated);
@@ -882,13 +887,29 @@ export function ModernProfileView({
     }
   };
 
+  const resolveEmailToPersist = (rawContactEmail: string, currentPhone: string): string => {
+    const trimmed = rawContactEmail.trim().toLowerCase();
+    if (trimmed) return trimmed;
+    const existingRaw = (appUser?.email || profile?.email || '').trim();
+    if (existingRaw && isInternalPlaceholderEmail(existingRaw)) return existingRaw;
+    const digits = currentPhone.replace(/\D/g, '');
+    return digits ? `${digits}@prolink.internal` : '';
+  };
+
   // ─── 3. Save Personal Info (مع مزامنة ثنائية تلقائية مع السيرة الذاتية) ──────
   const handleSavePersonalInfo = async () => {
     if (!isMe || !effectiveUserId) { addToast('يرجى تسجيل الدخول أولاً', 'error'); return; }
     if (!name.trim()) { addToast('الاسم لا يمكن أن يكون فارغاً', 'error'); return; }
+    const trimmedEmailInput = contactEmail.trim().toLowerCase();
+    if (trimmedEmailInput && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmailInput)) {
+      addToast('يرجى إدخال بريد إلكتروني صحيح للتواصل', 'error');
+      return;
+    }
     try {
       setSavingInfo(true);
       const trimmedCompany = companyName.trim();
+      const trimmedPhone = phone.trim();
+      const persistedEmail = resolveEmailToPersist(trimmedEmailInput, trimmedPhone);
       const updates: Record<string, any> = {
         name: name.trim(),
         companyName: trimmedCompany,
@@ -898,6 +919,8 @@ export function ModernProfileView({
         displayTitle: title.trim(),
         location: location.trim(),
         bio: bio.trim(),
+        phone: trimmedPhone,
+        email: persistedEmail,
       };
       const { dbUpdates, syncedCvData, now } = buildProfileWithSyncedCv(
         effectiveUserId,
@@ -923,7 +946,7 @@ export function ModernProfileView({
       }
       setIsEditingInfo(false);
       window.dispatchEvent(new CustomEvent('prolink_cv_updated', { detail: syncedCvData }));
-      addToast('✅ تم حفظ المعلومات الشخصية وبيانات الشركة بنجاح!', 'success');
+      addToast('✅ تم حفظ المعلومات الشخصية وبيانات التواصل بنجاح!', 'success');
     } catch (err: any) {
       addToast('فشل حفظ المعلومات: ' + (err?.message || ''), 'error');
     } finally {
@@ -931,33 +954,45 @@ export function ModernProfileView({
     }
   };
 
-  // ─── 4. Save Phone (مع مزامنة ثنائية تلقائية مع السيرة الذاتية) ─────────────
+  // ─── 4. Save Contact Info (الهاتف + البريد الإلكتروني مع المزامنة) ──────────
   const handleSavePhone = async () => {
     if (!isMe || !effectiveUserId) { addToast('يرجى تسجيل الدخول أولاً', 'error'); return; }
+    const trimmedEmailInput = contactEmail.trim().toLowerCase();
+    if (trimmedEmailInput && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmailInput)) {
+      addToast('يرجى إدخال بريد إلكتروني صحيح للتواصل', 'error');
+      return;
+    }
     try {
       setSavingPhone(true);
       const trimmedPhone = phone.trim();
+      const persistedEmail = resolveEmailToPersist(trimmedEmailInput, trimmedPhone);
+      const contactUpdates = { phone: trimmedPhone, email: persistedEmail };
       const { dbUpdates, syncedCvData, now } = buildProfileWithSyncedCv(
         effectiveUserId,
         appUser || profile,
-        { phone: trimmedPhone }
+        contactUpdates
       );
       const { error } = await profileService.updateProfile(effectiveUserId, dbUpdates);
       if (error) throw error;
       if (setAppUser) {
         setAppUser((prev: any) => ({
           ...prev,
-          phone: trimmedPhone,
+          ...contactUpdates,
           cv_data: syncedCvData,
           cvData: syncedCvData,
           cv_updated_at: now,
           updated_at: now,
         }));
       }
+      if (setContextAllUsers) {
+        setContextAllUsers((prev: any[]) =>
+          prev.map(u => (u.id === effectiveUserId ? { ...u, ...contactUpdates } : u))
+        );
+      }
       window.dispatchEvent(new CustomEvent('prolink_cv_updated', { detail: syncedCvData }));
-      addToast('✅ تم حفظ رقم الهاتف ومزامنته مع السيرة الذاتية بنجاح!', 'success');
+      addToast('✅ تم حفظ بيانات التواصل ومزامنتها بنجاح!', 'success');
     } catch (err: any) {
-      addToast('فشل حفظ رقم الهاتف: ' + (err?.message || ''), 'error');
+      addToast('فشل حفظ بيانات التواصل: ' + (err?.message || ''), 'error');
     } finally {
       setSavingPhone(false);
     }
@@ -1283,11 +1318,12 @@ export function ModernProfileView({
                 <span>{isEditingInfo ? 'إنهاء التعديل' : 'تعديل الملف'}</span>
               </button>
             ) : (
-              (phone || (profile as any)?.website || cvUrl) && (
+              hasAnyContactChannel({ phone, email: contactEmail || profile?.email, website: (profile as any)?.website, cvUrl }) && (
                 <button
                   type="button"
                   onClick={() => openContactMenu({
                     phone,
+                    email: contactEmail || profile?.email,
                     name: profile?.name,
                     website: (profile as any)?.website,
                     cvUrl: (profile as any)?.cv_url || profile?.cvUrl,
@@ -1295,7 +1331,7 @@ export function ModernProfileView({
                   title="تواصل"
                   className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black shadow-md shadow-emerald-500/20 transition-all active:scale-95 cursor-pointer"
                 >
-                  <Phone size={13} />
+                  {!phone && contactEmail ? <Mail size={13} /> : <Phone size={13} />}
                   <span>تواصل</span>
                 </button>
               )
@@ -1357,6 +1393,7 @@ export function ModernProfileView({
                 type="button"
                 onClick={() => openContactMenu({
                   phone: phone || returnToServiceUser.phone,
+                  email: contactEmail || profile?.email || returnToServiceUser.email,
                   name: returnToServiceUser.name || profile?.name,
                   website: (profile as any)?.website || returnToServiceUser.website,
                   cvUrl: cvUrl || returnToServiceUser.cvUrl,
@@ -1789,6 +1826,20 @@ export function ModernProfileView({
                     <span className="text-xs sm:text-sm font-black text-slate-800 dark:text-white truncate block">{location || '—'}</span>
                   </div>
                 </div>
+                <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/50 p-3.5 flex items-center gap-3">
+                  <Phone size={17} className="text-emerald-600 shrink-0" />
+                  <div className="min-w-0">
+                    <span className="block text-[10px] font-black text-slate-400">رقم الهاتف</span>
+                    <span className="text-xs sm:text-sm font-black text-slate-800 dark:text-white truncate block" dir="ltr">{phone || '—'}</span>
+                  </div>
+                </div>
+                <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/50 p-3.5 flex items-center gap-3">
+                  <Mail size={17} className="text-indigo-500 shrink-0" />
+                  <div className="min-w-0">
+                    <span className="block text-[10px] font-black text-slate-400">البريد الإلكتروني للتواصل</span>
+                    <span className="text-xs sm:text-sm font-black text-slate-800 dark:text-white truncate block" dir="ltr">{contactEmail || '—'}</span>
+                  </div>
+                </div>
               </div>
             ) : (
               <div className="space-y-4">
@@ -1835,6 +1886,28 @@ export function ModernProfileView({
                       placeholder="مثال: بغداد، المنصور"
                       className="w-full bg-transparent outline-none text-sm sm:text-base font-bold text-slate-800 dark:text-white" />
                     <MapPin size={17} className="text-slate-400 shrink-0" />
+                  </div>
+                </div>
+
+                {/* رقم الهاتف للتواصل */}
+                <div className={inputCard}>
+                  <span className={floatLabel}>رقم الهاتف للتواصل</span>
+                  <div className="flex items-center gap-3">
+                    <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)}
+                      placeholder="07XXXXXXXXX" dir="ltr"
+                      className="w-full bg-transparent outline-none text-sm sm:text-base font-bold text-slate-800 dark:text-white text-right" />
+                    <Phone size={17} className="text-slate-400 shrink-0" />
+                  </div>
+                </div>
+
+                {/* البريد الإلكتروني للتواصل */}
+                <div className={inputCard}>
+                  <span className={floatLabel}>البريد الإلكتروني للتواصل</span>
+                  <div className="flex items-center gap-3">
+                    <input type="email" value={contactEmail} onChange={(e) => setContactEmail(e.target.value)}
+                      placeholder="name@domain.com" dir="ltr"
+                      className="w-full bg-transparent outline-none text-sm sm:text-base font-bold text-slate-800 dark:text-white text-right" />
+                    <Mail size={17} className="text-slate-400 shrink-0" />
                   </div>
                 </div>
 
@@ -1920,7 +1993,7 @@ export function ModernProfileView({
         {activeProfileTab === 'info' ? (
           <>
             {/* ══════════════════════════════════════════════════════════════════════════
-              CARD 2 — رقم الهاتف
+              CARD 2 — بيانات التواصل (رقم الهاتف والبريد الإلكتروني)
               ══════════════════════════════════════════════════════════════════════════ */}
             <motion.div
               initial={{ opacity: 0, y: 15 }}
@@ -1932,33 +2005,63 @@ export function ModernProfileView({
                 <div className={iconBadge}><Phone size={22} /></div>
                 <div>
                   <h2 className="text-lg sm:text-xl font-black text-slate-800 dark:text-white">
-                    {isMe ? 'تغيير رقم الهاتف' : 'رقم الهاتف'}
+                    {isMe ? 'بيانات التواصل (الهاتف والبريد الإلكتروني)' : 'بيانات التواصل المباشر'}
                   </h2>
                   <p className="text-xs sm:text-sm font-bold text-slate-400 mt-0.5">
-                    {isMe ? 'رقم هاتفك المعتمد للتواصل والإشعارات' : 'رقم الاتصال المباشر'}
+                    {isMe
+                      ? 'أضف رقم هاتفك أو بريدك الإلكتروني أو كليهما ليتواصل معك الآخرون بالطريقة التي تفضلها'
+                      : (phone && contactEmail
+                          ? 'متاح للتواصل عبر الهاتف أو الواتساب أو البريد الإلكتروني'
+                          : contactEmail
+                            ? 'متاح للتواصل عبر البريد الإلكتروني'
+                            : 'متاح للتواصل المباشر عبر الهاتف أو الواتساب')}
                   </p>
                 </div>
               </div>
 
-              <div className={inputCard}>
-                <span className={floatLabel}>رقم الهاتف</span>
-                <div className="flex items-center gap-3">
-                  {isMe ? (
-                    <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)}
-                      placeholder="07XXXXXXXXX" dir="ltr"
-                      className="w-full bg-transparent outline-none text-base sm:text-lg font-bold text-slate-800 dark:text-white text-right" />
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => openContactMenu({ phone, name: profile?.name, website: (profile as any)?.website, cvUrl: (profile as any)?.cv_url || profile?.cvUrl })}
-                      className="w-full text-base sm:text-lg font-bold text-slate-800 dark:text-white text-right cursor-pointer hover:text-[#0a66c2] transition-colors"
-                      dir="ltr"
-                      title="تواصل"
-                    >
-                      {phone || '—'}
-                    </button>
-                  )}
-                  <Phone size={19} className="text-slate-400 shrink-0" />
+              <div className="space-y-3.5">
+                <div className={inputCard}>
+                  <span className={floatLabel}>رقم الهاتف</span>
+                  <div className="flex items-center gap-3">
+                    {isMe ? (
+                      <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)}
+                        placeholder="07XXXXXXXXX" dir="ltr"
+                        className="w-full bg-transparent outline-none text-base sm:text-lg font-bold text-slate-800 dark:text-white text-right" />
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => openContactMenu({ phone, email: contactEmail || profile?.email, name: profile?.name, website: (profile as any)?.website, cvUrl: (profile as any)?.cv_url || profile?.cvUrl })}
+                        className="w-full text-base sm:text-lg font-bold text-slate-800 dark:text-white text-right cursor-pointer hover:text-[#0a66c2] transition-colors"
+                        dir="ltr"
+                        title="تواصل"
+                      >
+                        {phone || '—'}
+                      </button>
+                    )}
+                    <Phone size={19} className="text-slate-400 shrink-0" />
+                  </div>
+                </div>
+
+                <div className={inputCard}>
+                  <span className={floatLabel}>البريد الإلكتروني للتواصل</span>
+                  <div className="flex items-center gap-3">
+                    {isMe ? (
+                      <input type="email" value={contactEmail} onChange={(e) => setContactEmail(e.target.value)}
+                        placeholder="name@domain.com" dir="ltr"
+                        className="w-full bg-transparent outline-none text-base sm:text-lg font-bold text-slate-800 dark:text-white text-right" />
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => openContactMenu({ phone, email: contactEmail || profile?.email, name: profile?.name, website: (profile as any)?.website, cvUrl: (profile as any)?.cv_url || profile?.cvUrl })}
+                        className="w-full text-base sm:text-lg font-bold text-slate-800 dark:text-white text-right cursor-pointer hover:text-[#0a66c2] transition-colors truncate"
+                        dir="ltr"
+                        title="تواصل"
+                      >
+                        {contactEmail || '—'}
+                      </button>
+                    )}
+                    <Mail size={19} className="text-slate-400 shrink-0" />
+                  </div>
                 </div>
               </div>
 
@@ -1967,15 +2070,18 @@ export function ModernProfileView({
                   <div className="flex items-center gap-1 text-blue-200"><ChevronsLeft size={24} /></div>
                   <div className="flex items-center gap-2">
                     {savingPhone && <Loader2 size={20} className="animate-spin text-blue-200" />}
-                    <span>{savingPhone ? 'جاري الحفظ...' : 'حفظ رقم الهاتف'}</span>
+                    <span>{savingPhone ? 'جاري الحفظ...' : 'حفظ بيانات التواصل'}</span>
                   </div>
                 </button>
               ) : (
-                <button type="button" onClick={() => openContactMenu({ phone, name: profile?.name, website: (profile as any)?.website, cvUrl: (profile as any)?.cv_url || profile?.cvUrl })}
-                  title="تواصل"
-                  className="w-full py-4.5 sm:py-5 rounded-2xl sm:rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-black text-base sm:text-lg transition-all shadow-xl shadow-emerald-500/25 active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer">
-                  <Phone size={19} /><span>تواصل</span>
-                </button>
+                hasAnyContactChannel({ phone, email: contactEmail || profile?.email, website: (profile as any)?.website, cvUrl }) && (
+                  <button type="button" onClick={() => openContactMenu({ phone, email: contactEmail || profile?.email, name: profile?.name, website: (profile as any)?.website, cvUrl: (profile as any)?.cv_url || profile?.cvUrl })}
+                    title="تواصل"
+                    className="w-full py-4.5 sm:py-5 rounded-2xl sm:rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-black text-base sm:text-lg transition-all shadow-xl shadow-emerald-500/25 active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer">
+                    {!phone && contactEmail ? <Mail size={19} /> : <Phone size={19} />}
+                    <span>تواصل</span>
+                  </button>
+                )
               )}
             </motion.div>
 
