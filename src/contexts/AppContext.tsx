@@ -1094,7 +1094,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // ✅ أعِد تحميل الـ profile من قاعدة البيانات للتأكد من التحديث
       const { data: profile } = await authService.getProfile(user.id);
       if (profile) {
-        setAppUser(mapProfile(profile));
+        const mapped = mapProfile(profile);
+        setAppUser(mapped);
+        setAllUsers(prev =>
+          prev.some(existing => existing.id === mapped.id)
+            ? prev.map(existing => existing.id === mapped.id ? mapped : existing)
+            : [...prev, mapped]
+        );
+        try {
+          localStorage.setItem('prolink_cached_user', JSON.stringify(mapped));
+        } catch {}
       }
 
       // ✅ الآن نُعيِّن needsRole=false فقط بعد التحقق من وجود profile محدَّث

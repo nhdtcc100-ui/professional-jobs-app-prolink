@@ -71,6 +71,7 @@ export const PostBox: React.FC<PostBoxProps> = ({ avatar, appUser, addToast, sea
     setPostError(check.valid ? null : (check.error ?? null));
   };
   const [isPosting, setIsPosting] = useState(false);
+  const [isPreparingLocal, setIsPreparingLocal] = useState(false);
   const [isUploadingMedia, setIsUploadingMedia] = useState(false);
   const [uploadType, setUploadType] = useState<null | 'photo' | 'video' | 'job' | 'article'>(null);
   const [attachment, setAttachment] = useState<string | null>(null);
@@ -105,8 +106,8 @@ export const PostBox: React.FC<PostBoxProps> = ({ avatar, appUser, addToast, sea
 
   // 📸 تجهيز الصورة فور اختيارها — المخطط الهندسي الفوري كمخطط تليجرام/واتساب:
   //   1. معاينة 0ms فورية عبر URL.createObjectURL
-  //   2. ضغط كـ Base64 فوري في الذاكرة RAM عبر Canvas (<30ms) بدون تجميد الـ Thread
-  //   3. بدء الرفع فوراً في الخلفية لـ Storage بشكل متوازي
+  //   2. ضغط محلي سريع (<300ms وبحد أقصى 1s) في الـ RAM لتفعيل زر النشر فوراً
+  //   3. رفع الصورة عالية الدقة بصمت في الخلفية لـ Storage دون تعطيل زر النشر
   const prepareImageFile = async (file: File) => {
     if (!file || file.size === 0) {
       addToast("الملف فارغ، يرجى اختيار صورة صالحة", "error");
@@ -125,20 +126,7 @@ export const PostBox: React.FC<PostBoxProps> = ({ avatar, appUser, addToast, sea
     // ✅ 2. ضبط نوع المنشور: منشور صورة
     setUploadType(prev => (prev === 'article' && articleTitle.trim()) ? 'article' : 'photo');
 
-    // ✅ 3. إنشاء نسخة احتياطية Base64 خفيفة فوراً في الـ RAM (≤ 180KB لضمان عدم حدوث timeout في DB)
-    imageService.createCompactBase64Thumbnail(file, 540, 0.64)
-      .then(async b64 => {
-        if (!b64) return;
-        if (b64.length > 180_000) {
-          const tighter = await imageService.compactBase64(b64, 420, 0.50).catch(() => null);
-          compactBase64Ref.current = tighter || b64;
-        } else {
-          compactBase64Ref.current = b64;
-        }
-      })
-      .catch(() => {});
-
-    // ✅ 4. بدء رفع الملف في الخلفية فوراً عبر mobileUploadService
+    // ✅ 3. بدء رفع التخزين السحابي بصمت في الخلفية (دون تعطيل زر النشر)
     setIsUploadingMedia(true);
     const uploadTask = mobileUploadService.uploadFile(file, 'post-image', targetUserId)
       .then(res => res.uploadPromise)
@@ -154,6 +142,27 @@ export const PostBox: React.FC<PostBoxProps> = ({ avatar, appUser, addToast, sea
         setIsUploadingMedia(false);
       });
     backgroundUploadPromiseRef.current = uploadTask;
+
+    // ✅ 4. تجهيز نسخة Base64 خفيفة محلياً (< 300ms عادة وبحد أقصى 900ms) ليفتح زر النشر فوراً
+    setIsPreparingLocal(true);
+    try {
+      await Promise.race([
+        imageService.createCompactBase64Thumbnail(file, 540, 0.64)
+          .then(async b64 => {
+            if (!b64) return;
+            if (b64.length > 180_000) {
+              const tighter = await imageService.compactBase64(b64, 420, 0.50).catch(() => null);
+              compactBase64Ref.current = tighter || b64;
+            } else {
+              compactBase64Ref.current = b64;
+            }
+          }),
+        new Promise<void>(res => setTimeout(res, 900))
+      ]);
+    } catch {
+    } finally {
+      setIsPreparingLocal(false);
+    }
   };
 
   // 🖼️ فتح منتقي الصور الأصلي للأندرويد والآيفون (الاستوديو / المعرض)
@@ -305,15 +314,15 @@ export const PostBox: React.FC<PostBoxProps> = ({ avatar, appUser, addToast, sea
     try {
       let finalImageUrl: string | null = uploadedImageUrlRef.current || null;
       let finalVideoUrl: string | null = null;
+      const pendingBgUpload = backgroundUploadPromiseRef.current;
 
-      // 🚀 مخطط هندسي فوري كمخطط تليجرام/واتساب: لا انتظار دقيقة أو دقيقتين أبداً
+      // 🚀 مخطط هندسي فوري كمخطط تليجرام/واتساب: انتظار خاطف حتى 1.5 ثانية فقط ثم نشر فوري
       if ((postType === 'photo' || postType === 'article') && (postSelectedFile || postAttachment)) {
-        // إذا كان رفع Storage قيد التنفيذ بالخلفية، ننتظر كحد أقصى 5 ثوانٍ
-        if (!finalImageUrl && backgroundUploadPromiseRef.current) {
+        if (!finalImageUrl && pendingBgUpload) {
           try {
             await Promise.race([
-              backgroundUploadPromiseRef.current,
-              new Promise((r) => setTimeout(r, 5000))
+              pendingBgUpload,
+              new Promise((r) => setTimeout(r, 1500))
             ]);
             finalImageUrl = uploadedImageUrlRef.current || null;
           } catch (_) {}
@@ -375,6 +384,20 @@ export const PostBox: React.FC<PostBoxProps> = ({ avatar, appUser, addToast, sea
 
       const { data: newPost, error } = await postService.createPost(postPayload);
       if (error) throw error;
+
+      const persistedPostId = newPost?.id || newPostId;
+
+      // إذا نُشر بالنسخة الخفيفة قبل اكتمال Storage، نرقّي رابط الصورة تلقائياً فور انتهاء الرفع بالخلفية
+      if (finalImageUrl && !finalImageUrl.startsWith('http') && pendingBgUpload) {
+        pendingBgUpload.then(async (cloudUrl) => {
+          if (cloudUrl && typeof cloudUrl === 'string' && cloudUrl.startsWith('http')) {
+            try {
+              await db.from('posts').update({ image_url: cloudUrl }).eq('id', persistedPostId);
+              setPosts(prev => prev.map(p => p.id === persistedPostId ? { ...p, imageUrl: cloudUrl } : p));
+            } catch (_) {}
+          }
+        }).catch(() => {});
+      }
 
       postService.invalidateCache();
       uploadedImageUrlRef.current = null;
@@ -571,7 +594,13 @@ export const PostBox: React.FC<PostBoxProps> = ({ avatar, appUser, addToast, sea
               </div>
             )}
             
-            <div className="flex justify-end gap-3 mt-5">
+            <div className="flex items-center justify-end gap-3 mt-5 flex-wrap">
+              {isUploadingMedia && !isPreparingLocal && (
+                <span className="text-[10px] font-bold text-blue-500 dark:text-blue-400 mr-auto flex items-center gap-1.5">
+                  <Loader2 size={12} className="animate-spin" />
+                  رفع الدقة العالية بالخلفية...
+                </span>
+              )}
               <button 
                 onClick={() => {
                   setContent('');
@@ -579,6 +608,7 @@ export const PostBox: React.FC<PostBoxProps> = ({ avatar, appUser, addToast, sea
                   setAttachment(null);
                   setSelectedFile(null);
                   setUploadType(null);
+                  setIsPreparingLocal(false);
                   setIsPublishingArticle(false);
                 }} 
                 className="px-6 py-3 text-xs font-black text-slate-400 hover:text-slate-600 transition-colors uppercase tracking-widest"
@@ -587,10 +617,10 @@ export const PostBox: React.FC<PostBoxProps> = ({ avatar, appUser, addToast, sea
               </button>
               <GlassButton 
                 onClick={handlePost} 
-                disabled={(!content.trim() && !attachment && !videoUrl) || isPosting || isUploadingMedia || !!postError} 
+                disabled={(!content.trim() && !attachment && !videoUrl) || isPosting || isPreparingLocal || !!postError} 
                 className="py-3 px-10 rounded-2xl shadow-[0_10px_20px_rgba(10,102,194,0.3)] hover:shadow-[0_15px_30px_rgba(10,102,194,0.5)] active:scale-95 transition-all"
               >
-                {isPosting ? 'جاري النشر...' : isUploadingMedia ? 'جاري تجهيز الصورة...' : 'نشر الآن 🚀'}
+                {isPosting ? 'جاري النشر...' : isPreparingLocal ? 'جاري التجهيز...' : 'نشر الآن 🚀'}
               </GlassButton>
             </div>
           </motion.div>

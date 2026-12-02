@@ -229,13 +229,13 @@ export const authService = {
         return;
       }
 
-      // إنشاء profile جديد مع كافة بيانات التسجيل
+      // إنشاء profile جديد مع كافة بيانات التسجيل (تبقى role=null عند دخول Google لأول مرة لإظهار شاشة إكمال البيانات)
       await supabase.from('profiles').insert({
         id: userId,
         name: sanitizeInput(userData.name, 100),
         email: userData.email,
         phone: userData.phone || '',
-        role: userData.role || 'seeker',
+        role: userData.role ? userData.role : null,
         title: userData.title ? sanitizeInput(userData.title, 120) : '',
         display_title: (userData.display_title || userData.title) ? sanitizeInput(userData.display_title || userData.title || '', 120) : '',
         company_name: userData.company_name ? sanitizeInput(userData.company_name, 100) : '',
@@ -431,9 +431,21 @@ export const authService = {
     if (userData.phone) extraUpdates.phone = sanitizeInput(userData.phone as string, 30);
     if (userData.email) extraUpdates.email = sanitizeInput(userData.email as string, 255);
 
+    // قصر الدور المُعيَّن من العميل على الأدوار المصرّح بها فقط (منع ترفيع الصلاحيات)
+    const safeRole: 'seeker' | 'employer' | 'freelancer' =
+      role === 'employer' ? 'employer' : role === 'freelancer' ? 'freelancer' : 'seeker';
+
     // مزامنة البيانات أيضاً في auth.users metadata
     try {
-      await supabase.auth.updateUser({ data: { role } });
+      await supabase.auth.updateUser({
+        data: {
+          role: safeRole,
+          ...(extraUpdates.name ? { full_name: extraUpdates.name } : {}),
+          ...(extraUpdates.title ? { title: extraUpdates.title, display_title: extraUpdates.title } : {}),
+          ...(extraUpdates.company_name ? { company_name: extraUpdates.company_name } : {}),
+          ...(extraUpdates.location ? { location: extraUpdates.location } : {}),
+        }
+      });
     } catch (_) {}
 
     // 1. تحقق أولاً إذا كان الحساب والملف الشخصي موجوداً بالفعل
@@ -447,7 +459,7 @@ export const authService = {
       // ✅ الحساب موجود: نُحدِّث الدور (role) مع أي بيانات إضافية
       return supabase
         .from('profiles')
-        .update({ role: role, ...extraUpdates })
+        .update({ role: safeRole, ...extraUpdates })
         .eq('id', userId);
     }
 
@@ -466,7 +478,7 @@ export const authService = {
       email: (userData?.email as string) || '',
       avatar_url: (userData?.avatar_url as string) || null,
       phone: (userData?.phone as string) || '',
-      role: role,
+      role: safeRole,
       is_pro: false,
       bio: '',
       ...extraUpdates,

@@ -56,7 +56,7 @@ const IMAGE_MAX_DIM = 1000;   // px
 const IMAGE_QUALITY = 0.82;
 const THUMB_MAX_DIM = 400;    // px – compact Base64 thumbnail (crisp on mobile retina)
 const THUMB_QUALITY = 0.75;
-const UPLOAD_TIMEOUT = 8_000; // ⚡ 8s max per bucket attempt — فائق السرعة ويمنع التعليق
+const UPLOAD_TIMEOUT = 4_500; // ⚡ 4.5s max per bucket attempt — فائق السرعة ويمنع التعليق
 
 const IMAGE_BUCKETS: Record<string, string[]> = {
   avatar: ['profiles', 'images'],
@@ -260,23 +260,27 @@ async function uploadToStorage(
 
         if (!refreshedOnce && (res.status === 401 || res.status === 403)) {
           refreshedOnce = true;
-          const fresh = await refreshAccessToken(3500);
+          const fresh = await refreshAccessToken(2500);
           if (fresh && fresh !== token) {
             token = fresh;
             continue;
           }
+          // Auth failed even after refresh — return fast to Base64 fallback instead of retrying next bucket
+          return null;
         }
 
         const errText = await res.text().catch(() => `HTTP ${res.status}`);
         console.warn(`[mobileUpload] bucket '${bucket}' failed (${res.status}):`, errText);
-        break;
+        // Only try second bucket if bucket itself wasn't found (400/404)
+        if (res.status === 400 || res.status === 404) break;
+        return null;
       } catch (err: any) {
         clearTimeout(timer);
         const isAbort = err?.name === 'AbortError';
         console.warn(`[mobileUpload] bucket '${bucket}' exception:`, err?.message || err);
-        // Network timed out — avoid waiting another 8s on a second bucket
+        // Network timed out or failed — avoid waiting on a second bucket
         if (isAbort) return null;
-        break;
+        return null;
       }
     }
   }
@@ -483,7 +487,7 @@ export const mobileUploadService = {
         if (isImageType) {
           const isHeic = (workingFile.type && (workingFile.type.includes('heic') || workingFile.type.includes('heif'))) ||
                          (workingFile.name && /\.(heic|heif)$/i.test(workingFile.name));
-          if (!(workingFile as any).__isCompressed || isHeic || type === 'avatar' || type === 'cover' || workingFile.size > 300 * 1024) {
+          if (!(workingFile as any).__isCompressed || isHeic || type === 'avatar' || type === 'cover' || workingFile.size > 650 * 1024) {
             emit({ type, phase: 'compressing', percent: 30 });
             uploadFile = await compressImageFile(workingFile, targetDim, targetQuality);
           }
@@ -571,7 +575,7 @@ export const mobileUploadService = {
         if (isImageType) {
           const isHeic = (workingFile.type && (workingFile.type.includes('heic') || workingFile.type.includes('heif'))) ||
                          (workingFile.name && /\.(heic|heif)$/i.test(workingFile.name));
-          if (!(workingFile as any).__isCompressed || isHeic || type === 'avatar' || type === 'cover' || workingFile.size > 300 * 1024) {
+          if (!(workingFile as any).__isCompressed || isHeic || type === 'avatar' || type === 'cover' || workingFile.size > 650 * 1024) {
             emit({ type, phase: 'compressing', percent: 30 });
             uploadFile = await compressImageFile(workingFile, targetDim, targetQuality);
           }
