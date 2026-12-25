@@ -888,3 +888,80 @@ button, a, input, select, textarea {
     margin-bottom: 0 !important;
   }
 }
+
+/* =========================================
+   LEAFLET REAL MAP POLISH (IraqJobsMapCard)
+   ========================================= */
+.amal-map-container .leaflet-container {
+  font-family: 'Noto Kufi Arabic', 'Cairo', -apple-system, BlinkMacSystemFont, sans-serif !important;
+  background: #e5e7eb;
+  z-index: 0 !important;
+}
+
+.dark .amal-map-container .leaflet-container {
+  background: #0b1324;
+}
+
+/* Dark-mode filter for Arabic OSM street tiles (keeps Arabic labels sharp & Google-Maps-night aesthetic) */
+.dark .amal-map-container .amal-osm-dark-tiles {
+  filter: invert(0.92) hue-rotate(185deg) brightness(0.94) contrast(0.92) saturate(0.82);
+}
+
+/* Subtle warmth/crispness on light OSM tiles so it feels closer to Google Maps */
+.amal-map-container .amal-osm-light-tiles {
+  filter: saturate(0.92) contrast(1.02) brightness(1.01);
+}
+
+/* Reset Leaflet divIcon box */
+.amal-map-pin-icon,
+.amal-user-loc-icon,
+.amal-job-dot-icon {
+  background: transparent !important;
+  border: none !important;
+}
+
+@keyframes amal-pin-pulse {
+  0% {
+    transform: translate(-50%, -50%) scale(0.85);
+    opacity: 0.75;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(2.1);
+    opacity: 0;
+  }
+}
+
+.amal-pin-pulse-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 28px;
+  height: 28px;
+  border-radius: 9999px;
+  background: rgba(10, 102, 194, 0.35);
+  animation: amal-pin-pulse 1.8s ease-out infinite;
+  pointer-events: none;
+  z-index: -1;
+}
+
+.amal-map-container .leaflet-control-attribution {
+  background: rgba(255, 255, 255, 0.72) !important;
+  backdrop-filter: blur(4px);
+  border-top-left-radius: 8px;
+  font-size: 9px !important;
+  padding: 1px 6px !important;
+  color: #475569 !important;
+}
+
+.dark .amal-map-container .leaflet-control-attribution {
+  background: rgba(15, 23, 42, 0.78) !important;
+  color: #94a3b8 !important;
+}
+
+.amal-map-container .leaflet-control-attribution a {
+  color: #0a66c2 !important;
+}
+
+.dark .amal-map-container .leaflet-control-attribution a {
+  color: #60a5fa !important;
+}
