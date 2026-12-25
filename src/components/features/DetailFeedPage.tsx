@@ -1,14 +1,16 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence, type Variants } from 'motion/react';
-import { 
-  ArrowRight, Briefcase, MapPin, DollarSign, 
+import {
+  ArrowRight, Briefcase, MapPin, DollarSign,
   Tag, Clock, Send, Calendar, ExternalLink, Sparkles,
-  FileText, Home, Newspaper, ChevronDown, ChevronLeft, ChevronRight, Edit2, Trash2, AlertTriangle, Phone
+  FileText, Home, Newspaper, ChevronDown, ChevronLeft, ChevronRight, Edit2, Trash2, AlertTriangle, Phone,
+  Check, Mail, MessageCircle, Building2
 } from 'lucide-react';
-import { openContactMenu, hasAnyContactChannel } from '../../lib/utils/contact';
+import { openContactMenu, hasAnyContactChannel, getRealContactEmail, normalizeIraqiPhone, whatsappUrl, telUrl, mailtoUrl } from '../../lib/utils/contact';
 import { Job, AppUser } from '../../types';
-import { safeTimeAgo } from '../../lib/utils/formatDate';
+import { safeTimeAgo, parseDateSafe } from '../../lib/utils/formatDate';
+import { useAppliedJobIds } from '../../lib/hooks/useAppliedJobIds';
 import { BilingualSmartText } from '../../lib/utils/bilingualText';
 import { useAppContext } from '../../contexts/AppContext';
 import { getJobCategory, cleanJobDescription, isJobActive } from '../../lib/utils/jobCategoryUtils';
@@ -49,6 +51,7 @@ export const DetailFeedPage: React.FC<DetailFeedPageProps> = ({
 }) => {
   const { setSelectedProfile, allUsers: contextAllUsers, jobs: contextJobs = [], posts: contextPosts = [] } = useAppContext();
   const allUsersList = allUsers.length > 0 ? allUsers : contextAllUsers;
+  const appliedJobIds = useAppliedJobIds(appUser?.id);
 
   // ⚡ Keep job items synced live with AppContext.jobs so toggling open/closed reflects immediately!
   const resolvedItems = useMemo(() => {
@@ -74,11 +77,11 @@ export const DetailFeedPage: React.FC<DetailFeedPageProps> = ({
           const newsList = Array.isArray(parsed) ? parsed : (parsed.data || []);
           if (newsList.length > 0) return newsList;
         }
-      } catch {}
+      } catch { }
     }
     return syncWithLiveJobs(items || []);
   }, [items, type, contextJobs, contextPosts]);
-  
+
   const [currentIndex, setCurrentIndex] = useState(
     Math.max(0, Math.min(initialIndex, (items?.length || 1) - 1))
   );
@@ -149,7 +152,7 @@ export const DetailFeedPage: React.FC<DetailFeedPageProps> = ({
     }
   };
 
-    const handleOpenPublisher = () => {
+  const handleOpenPublisher = () => {
     const targetUser = pubUser || {
       id: currentItem.employer_id || currentItem.employerId || currentItem.author_id || currentItem.authorId,
       name: currentItem.company || currentItem.authorName || currentItem.author_name || 'الناشر',
@@ -271,9 +274,8 @@ export const DetailFeedPage: React.FC<DetailFeedPageProps> = ({
         {currentIndex < resolvedItems.length - 1 && (
           <button
             onClick={goToNext}
-            className={`absolute left-2 sm:left-4 md:left-6 top-1/2 -translate-y-1/2 z-30 p-2.5 sm:p-3.5 rounded-full bg-white/95 dark:bg-slate-900/95 text-blue-600 dark:text-blue-400 shadow-[0_0_24px_rgba(59,130,246,0.45)] dark:shadow-[0_0_28px_rgba(59,130,246,0.35)] ring-2 ring-blue-500/25 border border-blue-200/80 dark:border-blue-700/60 hover:shadow-[0_0_35px_rgba(59,130,246,0.65)] hover:scale-110 active:scale-95 transition-all duration-300 backdrop-blur-xl cursor-pointer items-center justify-center group ${
-              scrollProgress > 3 ? 'opacity-0 pointer-events-none -translate-x-3' : 'opacity-85 hover:opacity-100'
-            } hidden sm:flex`}
+            className={`absolute left-2 sm:left-4 md:left-6 top-1/2 -translate-y-1/2 z-30 p-2.5 sm:p-3.5 rounded-full bg-white/95 dark:bg-slate-900/95 text-blue-600 dark:text-blue-400 shadow-[0_0_24px_rgba(59,130,246,0.45)] dark:shadow-[0_0_28px_rgba(59,130,246,0.35)] ring-2 ring-blue-500/25 border border-blue-200/80 dark:border-blue-700/60 hover:shadow-[0_0_35px_rgba(59,130,246,0.65)] hover:scale-110 active:scale-95 transition-all duration-300 backdrop-blur-xl cursor-pointer items-center justify-center group ${scrollProgress > 3 ? 'opacity-0 pointer-events-none -translate-x-3' : 'opacity-85 hover:opacity-100'
+              } hidden sm:flex`}
             title={isCurJob ? 'الوظيفة التالية' : isCurNews ? 'الخبر التالي' : 'المنشور التالي'}
             aria-label="التالي"
           >
@@ -285,9 +287,8 @@ export const DetailFeedPage: React.FC<DetailFeedPageProps> = ({
         {currentIndex > 0 && (
           <button
             onClick={goToPrev}
-            className={`absolute right-2 sm:right-4 md:right-6 top-1/2 -translate-y-1/2 z-30 p-2.5 sm:p-3.5 rounded-full bg-white/95 dark:bg-slate-900/95 text-blue-600 dark:text-blue-400 shadow-[0_0_24px_rgba(59,130,246,0.45)] dark:shadow-[0_0_28px_rgba(59,130,246,0.35)] ring-2 ring-blue-500/25 border border-blue-200/80 dark:border-blue-700/60 hover:shadow-[0_0_35px_rgba(59,130,246,0.65)] hover:scale-110 active:scale-95 transition-all duration-300 backdrop-blur-xl cursor-pointer items-center justify-center group ${
-              scrollProgress > 3 ? 'opacity-0 pointer-events-none translate-x-3' : 'opacity-85 hover:opacity-100'
-            } hidden sm:flex`}
+            className={`absolute right-2 sm:right-4 md:right-6 top-1/2 -translate-y-1/2 z-30 p-2.5 sm:p-3.5 rounded-full bg-white/95 dark:bg-slate-900/95 text-blue-600 dark:text-blue-400 shadow-[0_0_24px_rgba(59,130,246,0.45)] dark:shadow-[0_0_28px_rgba(59,130,246,0.35)] ring-2 ring-blue-500/25 border border-blue-200/80 dark:border-blue-700/60 hover:shadow-[0_0_35px_rgba(59,130,246,0.65)] hover:scale-110 active:scale-95 transition-all duration-300 backdrop-blur-xl cursor-pointer items-center justify-center group ${scrollProgress > 3 ? 'opacity-0 pointer-events-none translate-x-3' : 'opacity-85 hover:opacity-100'
+              } hidden sm:flex`}
             title={isCurJob ? 'الوظيفة السابقة' : isCurNews ? 'الخبر السابق' : 'المنشور السابق'}
             aria-label="السابق"
           >
@@ -322,7 +323,7 @@ export const DetailFeedPage: React.FC<DetailFeedPageProps> = ({
             {isCurJob ? (
               /* ── Job View: الكارد العلوي (الغلاف والعنوان والناشر) ثابت 100%، والتفاصيل سكرول داخلي ── */
               <div className="flex flex-col h-full w-full overflow-hidden">
-                
+
                 {/* ── 1. FIXED TOP HERO CARD: ثابت رغم السكرول — يظهر صورة إذا وجدت، وتصميم أنيق بدون صورة مكسورة إذا لم توجد ── */}
                 {(() => {
                   const isActive = isJobActive(currentItem);
@@ -350,19 +351,19 @@ export const DetailFeedPage: React.FC<DetailFeedPageProps> = ({
                   if (realJobImage) {
                     return (
                       <div className="shrink-0 relative overflow-hidden rounded-t-3xl border-b border-slate-200/80 dark:border-slate-800 z-10 bg-slate-950">
-                        <div 
+                        <div
                           onClick={handleOpenPublisher}
                           className="relative overflow-hidden h-48 sm:h-56 md:h-64 shrink-0 cursor-pointer group/hero"
                           title="النقر هنا يفتح الملف المهني للناشر"
                         >
-                          <img 
-                            src={realJobImage} 
-                            alt={currentItem.title} 
-                            className="w-full h-full object-cover transition-transform duration-700 group-hover/hero:scale-105" 
+                          <img
+                            src={realJobImage}
+                            alt={currentItem.title}
+                            className="w-full h-full object-cover transition-transform duration-700 group-hover/hero:scale-105"
                             onError={(e) => handleImageError(e, DEFAULT_NEWS_PLACEHOLDER)}
                           />
                           <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/50 to-transparent" />
-                          
+
                           {/* Publisher profile shortcut pill */}
                           <div className="absolute top-3 left-3 z-20 flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-black/45 hover:bg-black/65 backdrop-blur-md text-white text-[10px] font-black border border-white/20 transition-all shadow-md group-hover/hero:scale-105">
                             <ExternalLink size={12} />
@@ -371,19 +372,18 @@ export const DetailFeedPage: React.FC<DetailFeedPageProps> = ({
 
                           <div className="absolute bottom-4 right-4 left-4 z-10">
                             <div className="flex items-center gap-2 mb-1.5 flex-wrap">
-                              <div className={`inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full text-[9px] font-black uppercase tracking-widest backdrop-blur-md border ${
-                                isActive ? 'bg-emerald-500/20 border-emerald-400/30 text-emerald-400' : 'bg-slate-700/40 border-slate-600/30 text-slate-300'
-                              }`}>
+                              <div className={`inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full text-[9px] font-black uppercase tracking-widest backdrop-blur-md border ${isActive ? 'bg-emerald-500/20 border-emerald-400/30 text-emerald-400' : 'bg-slate-700/40 border-slate-600/30 text-slate-300'
+                                }`}>
                                 <div className={`w-1.5 h-1.5 rounded-full ${isActive ? 'bg-emerald-400 animate-pulse' : 'bg-slate-400'}`} />
                                 {isActive ? 'التوظيف متاح الآن' : 'التوظيف مغلق'}
                               </div>
                             </div>
-                            
+
                             <h1 className="text-lg sm:text-xl md:text-2xl font-black text-white leading-tight tracking-tight drop-shadow-md line-clamp-2">
                               {currentItem.title}
                             </h1>
-                            
-                            <div 
+
+                            <div
                               className="flex items-center gap-2 mt-2 cursor-pointer hover:opacity-90 transition-opacity"
                               onClick={(e) => {
                                 e.stopPropagation();
@@ -424,9 +424,8 @@ export const DetailFeedPage: React.FC<DetailFeedPageProps> = ({
                   return (
                     <div className="shrink-0 relative overflow-hidden rounded-t-3xl border-b border-slate-200/80 dark:border-slate-800 z-10 bg-gradient-to-br from-[#0a66c2] via-[#00488f] to-[#002447] p-5 sm:p-6 text-white">
                       <div className="flex items-center justify-between gap-3 mb-3">
-                        <div className={`inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full text-[9px] font-black uppercase tracking-widest backdrop-blur-md border ${
-                          isActive ? 'bg-emerald-500/25 border-emerald-400/40 text-emerald-300' : 'bg-slate-700/50 border-slate-600/40 text-slate-300'
-                        }`}>
+                        <div className={`inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full text-[9px] font-black uppercase tracking-widest backdrop-blur-md border ${isActive ? 'bg-emerald-500/25 border-emerald-400/40 text-emerald-300' : 'bg-slate-700/50 border-slate-600/40 text-slate-300'
+                          }`}>
                           <div className={`w-1.5 h-1.5 rounded-full ${isActive ? 'bg-emerald-400 animate-pulse' : 'bg-slate-400'}`} />
                           {isActive ? 'فرصة عمل نشطة' : 'التوظيف مغلق'}
                         </div>
@@ -444,7 +443,7 @@ export const DetailFeedPage: React.FC<DetailFeedPageProps> = ({
                       </h1>
 
                       <div className="flex items-center gap-3 pt-2 border-t border-white/15 flex-wrap">
-                        <div 
+                        <div
                           className="flex items-center gap-2 cursor-pointer hover:opacity-90 transition-opacity"
                           onClick={handleOpenPublisher}
                         >
@@ -482,14 +481,14 @@ export const DetailFeedPage: React.FC<DetailFeedPageProps> = ({
 
                 {/* ── Scroll progress line (مؤشر تقدم التمرير) ── */}
                 <div className="h-1 w-full bg-slate-100 dark:bg-slate-800 shrink-0 overflow-hidden">
-                  <div 
-                    className="h-full bg-gradient-to-r from-blue-500 via-indigo-500 to-cyan-400 transition-all duration-150" 
-                    style={{ width: `${Math.max(6, scrollProgress)}%` }} 
+                  <div
+                    className="h-full bg-gradient-to-r from-blue-500 via-indigo-500 to-cyan-400 transition-all duration-150"
+                    style={{ width: `${Math.max(6, scrollProgress)}%` }}
                   />
                 </div>
 
                 {/* ── 2. INTERNAL SCROLLABLE DETAILS: ينزل بسكرول كامل مستقل ── */}
-                <div 
+                <div
                   ref={scrollContainerRef}
                   onScroll={onScroll}
                   className="flex-1 min-h-0 overflow-y-auto pro-scrollbar overscroll-y-contain px-4 md:px-6 py-4 space-y-4"
@@ -498,22 +497,93 @@ export const DetailFeedPage: React.FC<DetailFeedPageProps> = ({
                     touchAction: 'pan-y',
                   }}
                 >
-                  {/* Meta Stats */}
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    {[
-                      { icon: <MapPin size={13} className="text-blue-500 dark:text-blue-400" />, label: 'الموقع', value: currentItem.location || 'عن بُعد' },
-                      { icon: <Briefcase size={13} className="text-purple-500 dark:text-purple-400" />, label: 'القسم', value: getJobCategory(currentItem) },
-                      { icon: <Tag size={13} className="text-indigo-500 dark:text-indigo-400" />, label: 'نوع العمل', value: currentItem.jobType || currentItem.job_type || 'دوام كامل' },
-                      { icon: <DollarSign size={13} className="text-emerald-500 dark:text-emerald-400" />, label: 'الراتب', value: currentItem.salary || 'غير محدد' },
-                      { icon: <Clock size={13} className="text-amber-500 dark:text-amber-400" />, label: 'ساعات العمل', value: currentItem.working_hours || currentItem.workingHours || 'دوام كامل' },
-                    ].map((stat, i) => (
-                      <div key={i} className="bg-slate-50 dark:bg-slate-800/60 p-2.5 rounded-2xl border border-slate-100 dark:border-slate-800 flex flex-col gap-0.5 shadow-xs">
-                        {stat.icon}
-                        <span className="text-[9px] font-bold text-slate-400">{stat.label}</span>
-                        <span className="text-xs font-black text-slate-800 dark:text-white truncate">{stat.value}</span>
-                      </div>
-                    ))}
-                  </div>
+                  {/* Meta Stats & Exact Posted Date */}
+                  {(() => {
+                    const postedDateObj = parseDateSafe(currentItem.postedAt || currentItem.created_at);
+                    const exactDateText = postedDateObj
+                      ? postedDateObj.toLocaleDateString('ar-IQ', { year: 'numeric', month: 'short', day: 'numeric' })
+                      : safeTimeAgo(currentItem.postedAt || currentItem.created_at);
+                    const pub = allUsersList.find((u: any) => u.id === (currentItem.employerId || currentItem.employer_id || currentItem.authorId || currentItem.author_id));
+                    const pubPhone = pub?.phone || currentItem.phone || '';
+                    const pubEmail = getRealContactEmail(pub?.email || currentItem.email || '');
+                    const hasPhone = Boolean(normalizeIraqiPhone(pubPhone));
+                    const hasEmail = Boolean(pubEmail);
+                    const hasApplied = Boolean(currentItem.id && appliedJobIds.has(currentItem.id));
+
+                    return (
+                      <>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                          {[
+                            { icon: <Building2 size={13} className="text-[#0a66c2]" />, label: 'الشركة', value: currentItem.company || pub?.companyName || 'جهة معتمدة' },
+                            { icon: <MapPin size={13} className="text-blue-500 dark:text-blue-400" />, label: 'الموقع', value: currentItem.location || 'عن بُعد' },
+                            { icon: <Briefcase size={13} className="text-purple-500 dark:text-purple-400" />, label: 'القسم', value: getJobCategory(currentItem) },
+                            { icon: <Tag size={13} className="text-indigo-500 dark:text-indigo-400" />, label: 'نوع العمل', value: currentItem.jobType || currentItem.job_type || 'دوام كامل' },
+                            { icon: <DollarSign size={13} className="text-emerald-500 dark:text-emerald-400" />, label: 'الراتب', value: currentItem.salary || 'غير محدد' },
+                            { icon: <Calendar size={13} className="text-amber-500 dark:text-amber-400" />, label: 'تاريخ النشر', value: `${exactDateText} (${currentItem.working_hours || currentItem.workingHours || 'دوام كامل'})` },
+                          ].map((stat, i) => (
+                            <div key={i} className="bg-slate-50 dark:bg-slate-800/60 p-2.5 rounded-2xl border border-slate-100 dark:border-slate-800 flex flex-col gap-0.5 shadow-xs">
+                              {stat.icon}
+                              <span className="text-[9px] font-bold text-slate-400">{stat.label}</span>
+                              <span className="text-xs font-black text-slate-800 dark:text-white truncate">{stat.value}</span>
+                            </div>
+                          ))}
+                        </div>
+
+                        {/* How To Apply & Direct Contact Box */}
+                        <div className="p-4 rounded-2xl bg-slate-900 dark:bg-slate-950 text-white border border-slate-800 shadow-lg space-y-3">
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <span className="text-[11px] font-black text-slate-300 uppercase tracking-wider">
+                              كيفية التقديم والتواصل
+                            </span>
+                            {hasApplied && (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[11px] font-black">
+                                <Check size={12} />
+                                تم التقديم مسبقاً
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            {hasPhone && (
+                              <>
+                                <a
+                                  href={whatsappUrl(pubPhone)}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black transition-all active:scale-95"
+                                >
+                                  <MessageCircle size={14} />
+                                  <span>واتساب</span>
+                                </a>
+                                <a
+                                  href={telUrl(pubPhone)}
+                                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs font-black transition-all active:scale-95"
+                                  dir="ltr"
+                                >
+                                  <Phone size={14} />
+                                  <span>{pubPhone}</span>
+                                </a>
+                              </>
+                            )}
+                            {hasEmail && (
+                              <a
+                                href={mailtoUrl(pubEmail, `تقديم على وظيفة ${currentItem.title || ''} - عمل`)}
+                                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0a66c2] hover:bg-blue-500 text-white text-xs font-black transition-all active:scale-95"
+                              >
+                                <Mail size={14} />
+                                <span>إرسال عبر البريد</span>
+                              </a>
+                            )}
+                            {!hasPhone && !hasEmail && (
+                              <p className="text-[11px] font-bold text-slate-400">
+                                قدّم مباشرة عبر الزر أدناه ليصل ملفك وسيرتك الذاتية (ATS) لصاحب العمل فوراً.
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      </>
+                    );
+                  })()}
 
                   {/* Description */}
                   <div className="space-y-2">
@@ -546,20 +616,28 @@ export const DetailFeedPage: React.FC<DetailFeedPageProps> = ({
                     const isPublisher = !!(appUser && !appUser.isAdmin && (appUser.id === currentItem.employerId || appUser.id === currentItem.employer_id || appUser.id === currentItem.authorId || appUser.id === currentItem.author_id));
                     const isEmployer = !!(appUser && !appUser.isAdmin && appUser.role === 'employer');
                     const isActive = isJobActive(currentItem);
+                    const hasApplied = Boolean(currentItem.id && appliedJobIds.has(currentItem.id));
 
                     return (
                       <button
                         onClick={() => onApplyJob?.(currentItem)}
-                        disabled={!isActive || isPublisher || isEmployer}
+                        disabled={!isActive || isPublisher || isEmployer || hasApplied}
                         className={`w-full py-3 rounded-2xl font-black text-sm flex items-center justify-center gap-2 transition-all active:scale-[0.98] shadow-md cursor-pointer ${
-                          isPublisher
+                          hasApplied
+                            ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 cursor-default shadow-none'
+                            : isPublisher
                             ? 'bg-amber-500/20 text-amber-600 dark:text-amber-400 border border-amber-400/30 cursor-not-allowed shadow-none'
                             : isActive
                             ? 'bg-gradient-to-r from-blue-600 via-blue-500 to-indigo-600 hover:brightness-110 text-white shadow-blue-200 dark:shadow-blue-900/40'
                             : 'bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed shadow-none'
-                        }`}
+                          }`}
                       >
-                        {isPublisher ? (
+                        {hasApplied ? (
+                          <>
+                            <Check size={16} />
+                            <span>تم التقديم على هذه الوظيفة ✓</span>
+                          </>
+                        ) : isPublisher ? (
                           <span>أنت ناشر هذه الوظيفة 🏢 (لا يمكنك التقديم)</span>
                         ) : isEmployer ? (
                           <span>أصحاب العمل لا يمكنهم التقديم (للباحثين عن عمل فقط) 💼</span>
@@ -715,13 +793,12 @@ export const DetailFeedPage: React.FC<DetailFeedPageProps> = ({
                       {/* رأس المنشور / المقال: تصميم أنيق وعصري 100% بدون أي صورة مقصوصة أو مشوهة كخلفية */}
                       <div className="shrink-0 p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800 bg-gradient-to-br from-slate-50 via-white to-blue-50/30 dark:from-slate-900 dark:via-slate-900 dark:to-slate-800/80 z-10">
                         <div className="flex items-start justify-between gap-3 mb-3">
-                          <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-black border ${
-                            isArticle 
-                              ? 'bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-700'
-                              : postDirectImage
-                                ? 'bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-700'
-                                : 'bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-700'
-                          }`}>
+                          <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-black border ${isArticle
+                            ? 'bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-700'
+                            : postDirectImage
+                              ? 'bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-700'
+                              : 'bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-700'
+                            }`}>
                             {isArticle ? <FileText size={11} /> : postDirectImage ? <Briefcase size={11} /> : <Briefcase size={11} />}
                             {isArticle ? 'مقال مهني ✍️' : postDirectImage ? 'منشور صورة 📷' : 'منشور مهني 💼'}
                           </span>
@@ -878,7 +955,7 @@ export const DetailFeedPage: React.FC<DetailFeedPageProps> = ({
                       onError={(e) => handleImageError(e, DEFAULT_NEWS_PLACEHOLDER)}
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/75 to-transparent" />
-                    
+
                     {/* Source shortcut pill */}
                     <div className="absolute top-3 left-3 z-20 flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-black/45 backdrop-blur-md text-white text-[10px] font-black border border-white/20 shadow-md">
                       <Newspaper size={12} className="text-emerald-400" />
@@ -892,11 +969,11 @@ export const DetailFeedPage: React.FC<DetailFeedPageProps> = ({
                           <span>{currentItem.pubDate ? new Date(currentItem.pubDate).toLocaleDateString('ar-EG') : 'اليوم'}</span>
                         </div>
                       </div>
-                      
+
                       <h1 className="text-lg sm:text-xl md:text-2xl font-black text-white leading-tight tracking-tight drop-shadow-md">
                         {currentItem.title}
                       </h1>
-                      
+
                       <div className="flex items-center gap-2 mt-2">
                         <div className="w-6 h-6 rounded-lg bg-emerald-600/80 border border-white/20 flex items-center justify-center text-white text-[10px] font-black shadow-md">
                           <Newspaper size={12} />
@@ -910,14 +987,14 @@ export const DetailFeedPage: React.FC<DetailFeedPageProps> = ({
 
                 {/* ── Scroll progress line (مؤشر تقدم التمرير) ── */}
                 <div className="h-1 w-full bg-slate-100 dark:bg-slate-800 shrink-0 overflow-hidden">
-                  <div 
-                    className="h-full bg-gradient-to-r from-blue-500 via-cyan-500 to-teal-400 transition-all duration-150" 
-                    style={{ width: `${Math.max(6, scrollProgress)}%` }} 
+                  <div
+                    className="h-full bg-gradient-to-r from-blue-500 via-cyan-500 to-teal-400 transition-all duration-150"
+                    style={{ width: `${Math.max(6, scrollProgress)}%` }}
                   />
                 </div>
 
                 {/* Scrollable News Content */}
-                <div 
+                <div
                   ref={scrollContainerRef}
                   onScroll={onScroll}
                   className="flex-1 min-h-0 overflow-y-auto pro-scrollbar overscroll-y-contain px-4 md:px-6 py-4 space-y-4"

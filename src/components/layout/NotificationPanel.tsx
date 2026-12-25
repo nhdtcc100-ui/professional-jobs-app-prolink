@@ -1,9 +1,8 @@
-import React, { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from 'react';
-import { createPortal } from 'react-dom';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { 
-  Bell, X, CheckCheck, Briefcase, Heart, MessageSquare, 
-  UserPlus, Check, UserCheck, Clock, Phone,
+import {
+  Bell, X, CheckCheck, Briefcase, Heart, MessageSquare,
+  UserPlus, Check, UserCheck, Clock, Phone, ArrowRight,
   Eye, EyeOff, Trash2, Flame, ArrowLeftRight, CheckCircle2,
   ExternalLink, Sparkles, User, ShieldAlert, Send, FileText
 } from 'lucide-react';
@@ -23,130 +22,131 @@ interface NotificationPanelProps {
   setActiveTab: (tab: string) => void;
   handleAcceptSync: (notif: AppNotification) => Promise<void>;
   addToast: (msg: string, type?: 'success' | 'error' | 'info' | 'warning') => void;
-  /** مرجع زر الجرس لتحديد موضع البوب-أب واتجاه الانبثاق */
+  onBack?: () => void;
+  /** مرجع اختياري للتوافق الخلفي */
   bellButtonRef?: React.MutableRefObject<HTMLElement | null>;
 }
 
 // ── Notification Type Visual Configuration ──────────────────────────────────
 const NOTIF_CONFIG: Record<string, { icon: any; color: string; bg: string; badgeCls: string; label: string }> = {
-  follow_request: { 
-    icon: UserPlus, 
-    color: 'text-blue-600 dark:text-blue-400', 
-    bg: 'bg-blue-50 dark:bg-blue-950/60', 
+  follow_request: {
+    icon: UserPlus,
+    color: 'text-blue-600 dark:text-blue-400',
+    bg: 'bg-blue-50 dark:bg-blue-950/60',
     badgeCls: 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20',
-    label: 'طلب تواصل مهني' 
+    label: 'طلب تواصل مهني'
   },
-  sync_approval: { 
-    icon: UserCheck, 
-    color: 'text-emerald-600 dark:text-emerald-400', 
-    bg: 'bg-emerald-50 dark:bg-emerald-950/60', 
+  sync_approval: {
+    icon: UserCheck,
+    color: 'text-emerald-600 dark:text-emerald-400',
+    bg: 'bg-emerald-50 dark:bg-emerald-950/60',
     badgeCls: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20',
-    label: 'تم قبول التواصل' 
+    label: 'تم قبول التواصل'
   },
-  role_change_approved: { 
-    icon: CheckCircle2, 
-    color: 'text-emerald-600 dark:text-emerald-400', 
-    bg: 'bg-emerald-50 dark:bg-emerald-950/60', 
+  role_change_approved: {
+    icon: CheckCircle2,
+    color: 'text-emerald-600 dark:text-emerald-400',
+    bg: 'bg-emerald-50 dark:bg-emerald-950/60',
     badgeCls: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20',
-    label: 'ترقية الحساب' 
+    label: 'ترقية الحساب'
   },
-  role_change_rejected: { 
-    icon: ArrowLeftRight, 
-    color: 'text-rose-600 dark:text-rose-400', 
-    bg: 'bg-rose-50 dark:bg-rose-950/60', 
+  role_change_rejected: {
+    icon: ArrowLeftRight,
+    color: 'text-rose-600 dark:text-rose-400',
+    bg: 'bg-rose-50 dark:bg-rose-950/60',
     badgeCls: 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20',
-    label: 'إشعار إداري' 
+    label: 'إشعار إداري'
   },
-  like: { 
-    icon: Heart, 
-    color: 'text-rose-500 dark:text-rose-400', 
-    bg: 'bg-rose-50 dark:bg-rose-950/60', 
+  like: {
+    icon: Heart,
+    color: 'text-rose-500 dark:text-rose-400',
+    bg: 'bg-rose-50 dark:bg-rose-950/60',
     badgeCls: 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20',
-    label: 'إعجاب بمنشور' 
+    label: 'إعجاب بمنشور'
   },
-  comment: { 
-    icon: MessageSquare, 
-    color: 'text-violet-600 dark:text-violet-400', 
-    bg: 'bg-violet-50 dark:bg-violet-950/60', 
+  comment: {
+    icon: MessageSquare,
+    color: 'text-violet-600 dark:text-violet-400',
+    bg: 'bg-violet-50 dark:bg-violet-950/60',
     badgeCls: 'bg-violet-500/10 text-violet-600 dark:text-violet-400 border-violet-500/20',
-    label: 'تعليق جديد' 
+    label: 'تعليق جديد'
   },
-  job_application: { 
-    icon: Briefcase, 
-    color: 'text-amber-600 dark:text-amber-400', 
-    bg: 'bg-amber-50 dark:bg-amber-950/60', 
+  job_application: {
+    icon: Briefcase,
+    color: 'text-amber-600 dark:text-amber-400',
+    bg: 'bg-amber-50 dark:bg-amber-950/60',
     badgeCls: 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20',
-    label: 'تقديم وظيفي' 
+    label: 'تقديم وظيفي'
   },
-  application_approved: { 
-    icon: CheckCircle2, 
-    color: 'text-emerald-600 dark:text-emerald-400', 
-    bg: 'bg-emerald-50 dark:bg-emerald-950/60', 
+  application_approved: {
+    icon: CheckCircle2,
+    color: 'text-emerald-600 dark:text-emerald-400',
+    bg: 'bg-emerald-50 dark:bg-emerald-950/60',
     badgeCls: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20',
-    label: 'قبول طلب التوظيف' 
+    label: 'قبول طلب التوظيف'
   },
-  application_rejected: { 
-    icon: X, 
-    color: 'text-rose-600 dark:text-rose-400', 
-    bg: 'bg-rose-50 dark:bg-rose-950/60', 
+  application_rejected: {
+    icon: X,
+    color: 'text-rose-600 dark:text-rose-400',
+    bg: 'bg-rose-50 dark:bg-rose-950/60',
     badgeCls: 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20',
-    label: 'رفض طلب التوظيف' 
+    label: 'رفض طلب التوظيف'
   },
-  application_updated: { 
-    icon: FileText, 
-    color: 'text-blue-600 dark:text-blue-400', 
-    bg: 'bg-blue-50 dark:bg-blue-950/60', 
+  application_updated: {
+    icon: FileText,
+    color: 'text-blue-600 dark:text-blue-400',
+    bg: 'bg-blue-50 dark:bg-blue-950/60',
     badgeCls: 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20',
-    label: 'تعديل طلب التقديم' 
+    label: 'تعديل طلب التقديم'
   },
-  application_pending: { 
-    icon: Clock, 
-    color: 'text-amber-600 dark:text-amber-400', 
-    bg: 'bg-amber-50 dark:bg-amber-950/60', 
+  application_pending: {
+    icon: Clock,
+    color: 'text-amber-600 dark:text-amber-400',
+    bg: 'bg-amber-50 dark:bg-amber-950/60',
     badgeCls: 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20',
-    label: 'مراجعة طلب التوظيف' 
+    label: 'مراجعة طلب التوظيف'
   },
-  message: { 
-    icon: MessageSquare, 
-    color: 'text-indigo-600 dark:text-indigo-400', 
-    bg: 'bg-indigo-50 dark:bg-indigo-950/60', 
+  message: {
+    icon: MessageSquare,
+    color: 'text-indigo-600 dark:text-indigo-400',
+    bg: 'bg-indigo-50 dark:bg-indigo-950/60',
     badgeCls: 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-500/20',
-    label: 'رسالة خاصة' 
+    label: 'رسالة خاصة'
   },
-  missed_call: { 
-    icon: Phone, 
-    color: 'text-rose-600 dark:text-rose-400', 
-    bg: 'bg-rose-50 dark:bg-rose-950/60', 
+  missed_call: {
+    icon: Phone,
+    color: 'text-rose-600 dark:text-rose-400',
+    bg: 'bg-rose-50 dark:bg-rose-950/60',
     badgeCls: 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20',
-    label: 'مكالمة فائتة' 
+    label: 'مكالمة فائتة'
   },
-  role_change_request: { 
-    icon: ArrowLeftRight, 
-    color: 'text-amber-600 dark:text-amber-400', 
-    bg: 'bg-amber-50 dark:bg-amber-950/60', 
+  role_change_request: {
+    icon: ArrowLeftRight,
+    color: 'text-amber-600 dark:text-amber-400',
+    bg: 'bg-amber-50 dark:bg-amber-950/60',
     badgeCls: 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20',
-    label: 'طلب إدارة' 
+    label: 'طلب إدارة'
   },
-  group_request: { 
-    icon: UserPlus, 
-    color: 'text-teal-600 dark:text-teal-400', 
-    bg: 'bg-teal-50 dark:bg-teal-950/60', 
+  group_request: {
+    icon: UserPlus,
+    color: 'text-teal-600 dark:text-teal-400',
+    bg: 'bg-teal-50 dark:bg-teal-950/60',
     badgeCls: 'bg-teal-500/10 text-teal-600 dark:text-teal-400 border-teal-500/20',
-    label: 'طلب انضمام' 
+    label: 'طلب انضمام'
   },
-  group_join: { 
-    icon: UserCheck, 
-    color: 'text-teal-600 dark:text-teal-400', 
-    bg: 'bg-teal-50 dark:bg-teal-950/60', 
+  group_join: {
+    icon: UserCheck,
+    color: 'text-teal-600 dark:text-teal-400',
+    bg: 'bg-teal-50 dark:bg-teal-950/60',
     badgeCls: 'bg-teal-500/10 text-teal-600 dark:text-teal-400 border-teal-500/20',
-    label: 'عضو جديد' 
+    label: 'عضو جديد'
   },
-  default: { 
-    icon: Bell, 
-    color: 'text-blue-500 dark:text-blue-400', 
-    bg: 'bg-blue-50 dark:bg-slate-800', 
+  default: {
+    icon: Bell,
+    color: 'text-blue-500 dark:text-blue-400',
+    bg: 'bg-blue-50 dark:bg-slate-800',
     badgeCls: 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20',
-    label: 'تنبيه مهني' 
+    label: 'تنبيه مهني'
   },
 };
 
@@ -179,8 +179,8 @@ function getNotificationDisplay(n: AppNotification, sender: AppUser | null) {
   const companyDisplayName = cleanNotificationSenderName(sender?.companyName || (sender as any)?.company_name);
   const resolvedProfileLabel = profileDisplayName
     ? (companyDisplayName && companyDisplayName !== profileDisplayName && isEmployerToSeeker
-        ? `${profileDisplayName} (${companyDisplayName})`
-        : profileDisplayName)
+      ? `${profileDisplayName} (${companyDisplayName})`
+      : profileDisplayName)
     : companyDisplayName;
 
   const storedName =
@@ -212,8 +212,8 @@ function getNotificationDisplay(n: AppNotification, sender: AppUser | null) {
 
   const senderName = rawSender || (
     isApplicantToEmployer ? 'متقدم للوظيفة' :
-    isEmployerToSeeker ? 'جهة التوظيف' :
-    isRole ? 'إدارة عمل' : 'عضو في المنصة'
+      isEmployerToSeeker ? 'جهة التوظيف' :
+        isRole ? 'إدارة عمل' : 'عضو في المنصة'
   );
 
   const senderAvatar = sender?.avatar || (sender as any)?.avatar_url || n.fromAvatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(senderName)}&background=0284c7&color=fff`;
@@ -326,8 +326,8 @@ function getNotificationDisplay(n: AppNotification, sender: AppUser | null) {
 
     default:
       headline = 'تنبيه مهني جديد 🔔';
-      bodyText = (n.message && n.message !== 'خبر' && n.message !== 'إشعار جديد') 
-        ? n.message 
+      bodyText = (n.message && n.message !== 'خبر' && n.message !== 'إشعار جديد')
+        ? n.message
         : 'لديك نشاط مهني جديد بانتظار مراجعتك في عمل.';
       break;
   }
@@ -450,11 +450,10 @@ const NotificationItemRow: React.FC<ItemRowProps> = ({
         exit={{ opacity: 0, x: 100 }}
         transition={{ duration: 0.2, delay: Math.min(idx * 0.02, 0.2) }}
         onClick={() => onManualClick(n)}
-        className={`relative z-10 px-[clamp(0.625rem,3vw,1rem)] py-[clamp(0.625rem,2vw,0.875rem)] flex items-start gap-2.5 cursor-pointer transition-all group border-b border-slate-100/80 dark:border-slate-800/60 w-full overflow-hidden ${
-          isRead
-            ? 'bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800'
-            : 'bg-[#f0f7ff] dark:bg-[#132337] hover:bg-[#e6f1fe] dark:hover:bg-[#1a2f48] font-medium'
-        }`}
+        className={`relative z-10 px-[clamp(0.625rem,3vw,1rem)] py-[clamp(0.625rem,2vw,0.875rem)] flex items-start gap-2.5 cursor-pointer transition-all group border-b border-slate-100/80 dark:border-slate-800/60 w-full overflow-hidden ${isRead
+          ? 'bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800'
+          : 'bg-[#f0f7ff] dark:bg-[#132337] hover:bg-[#e6f1fe] dark:hover:bg-[#1a2f48] font-medium'
+          }`}
       >
         {/* Unread Glow Dot */}
         {!isRead && (
@@ -468,9 +467,9 @@ const NotificationItemRow: React.FC<ItemRowProps> = ({
             onOpenProfile(sender);
           }
         }}>
-          <img 
-            src={senderAvatar} 
-            alt={senderName} 
+          <img
+            src={senderAvatar}
+            alt={senderName}
             className="w-[clamp(2.25rem,5.5vw,2.75rem)] h-[clamp(2.25rem,5.5vw,2.75rem)] rounded-2xl object-cover border border-slate-200 dark:border-slate-700 shadow-sm"
             onError={(e) => {
               (e.currentTarget as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${encodeURIComponent(senderName)}&background=0284c7&color=fff`;
@@ -589,7 +588,7 @@ const NotificationItemRow: React.FC<ItemRowProps> = ({
                   try {
                     const parsed = typeof n.targetId === 'string' ? JSON.parse(n.targetId) : n.targetId;
                     if (parsed?.userId) targetUserId = parsed.userId;
-                  } catch {}
+                  } catch { }
                   onDelete(n.id);
                   addToast('تم رفض الطلب', 'error');
                   try {
@@ -627,7 +626,7 @@ export const NotificationPanel: React.FC<NotificationPanelProps> = ({
   setActiveTab,
   handleAcceptSync,
   addToast,
-  bellButtonRef,
+  onBack,
 }) => {
   const [filter, setFilter] = useState<'all' | 'unread' | 'connections' | 'jobs_social'>('all');
   const { markNotificationAsRead, deleteReadNotifications, deleteAllNotifications, allUsers = [], setSelectedProfile, setSelectedChat, canUseNetwork } = useAppContext();
@@ -673,7 +672,7 @@ export const NotificationPanel: React.FC<NotificationPanelProps> = ({
           });
           return next;
         });
-      } catch (_) {}
+      } catch (_) { }
     })();
     return () => { active = false; };
   }, [notifications, allUsers]);
@@ -710,6 +709,7 @@ export const NotificationPanel: React.FC<NotificationPanelProps> = ({
       }
     }
     setShowNotifications(false);
+    if (onBack) onBack();
   };
 
   const unreadCount = notifications.filter(n => !n.read && !readNotifIds.has(n.id)).length;
@@ -804,31 +804,31 @@ export const NotificationPanel: React.FC<NotificationPanelProps> = ({
     await markNotificationAsRead(n.id);
     const sender = findNotificationSender(n);
 
-    if (n.type === 'follow_request') { 
+    if (n.type === 'follow_request') {
       if (!canUseNetwork) {
         addToast('ميزة التواصل والشبكة المهنية مغلقة حالياً من قِبل الإدارة 🔒', 'info');
         handleClosePanel();
         return;
       }
-      setActiveTab('network'); 
-      handleClosePanel(); 
+      setActiveTab('network');
+      handleClosePanel();
     } else if (n.type === 'sync_approval' && sender) {
       setSelectedProfile(sender);
       setActiveTab('profile');
       handleClosePanel();
-    } else if (n.type === 'message') { 
+    } else if (n.type === 'message') {
       if (sender && setSelectedChat) setSelectedChat(sender);
-      setActiveTab('messages'); 
-      handleClosePanel(); 
-    } else if (n.type === 'job_application' || n.type === 'application_approved' || n.type === 'application_rejected' || n.type === 'application_updated' || n.type === 'application_pending') { 
+      setActiveTab('messages');
+      handleClosePanel();
+    } else if (n.type === 'job_application' || n.type === 'application_approved' || n.type === 'application_rejected' || n.type === 'application_updated' || n.type === 'application_pending') {
       const appId = (n as any).targetId || (n as any).target_id || (n as any).data?.application_id;
       const isIncoming = n.type === 'job_application' || n.type === 'application_updated';
-      setActiveTab('jobs'); 
+      setActiveTab('jobs');
       setTimeout(() => {
         window.dispatchEvent(new CustomEvent('openJobsTab', { detail: 'requests' }));
         window.dispatchEvent(new CustomEvent(isIncoming ? 'prolink_open_incoming_applications' : 'prolink_open_sent_applications', { detail: { appId } }));
       }, 120);
-      handleClosePanel(); 
+      handleClosePanel();
     } else if (n.type === 'like' || n.type === 'comment') {
       setActiveTab('home');
       handleClosePanel();
@@ -849,258 +849,183 @@ export const NotificationPanel: React.FC<NotificationPanelProps> = ({
     handleClosePanel();
   };
 
-  const computeAnchorLayout = useCallback(() => {
-    if (typeof window === 'undefined') {
-      return { top: 72, left: 12, width: 420, maxHeight: 480, originX: 210, originY: -24, clipX: 210, clipR: 600 };
-    }
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const rect = bellButtonRef?.current?.getBoundingClientRect();
-    const hasBellRect = Boolean(rect && rect.width > 0 && rect.height > 0);
-    const panelWidth = vw < 640 ? Math.max(280, vw - 24) : Math.min(448, vw - 32);
-    const panelTop = hasBellRect ? Math.max(12, Math.round(rect!.bottom + 8)) : 72;
-    const bellCenterX = hasBellRect ? rect!.left + rect!.width / 2 : vw * 0.5;
-    const bellCenterY = hasBellRect ? rect!.top + rect!.height / 2 : 36;
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 12 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: 8 }}
+      transition={{ duration: 0.2, ease: 'easeOut' }}
+      className="w-full max-w-4xl mx-auto min-h-[calc(100dvh-5rem)] pb-32 md:pb-12 px-1 sm:px-2"
+      dir="rtl"
+    >
+      <div className="bg-white dark:bg-slate-900 rounded-[1.75rem] sm:rounded-[2rem] shadow-lg border border-slate-200/80 dark:border-slate-800 overflow-hidden flex flex-col">
+        {/* Sticky Page Header */}
+        <div className="sticky top-0 z-20 px-4 sm:px-6 py-4 flex items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={handleClosePanel}
+              className="flex items-center gap-1.5 px-3 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-black transition-all active:scale-95 cursor-pointer shrink-0"
+              title="العودة"
+            >
+              <ArrowRight size={15} />
+              <span>العودة</span>
+            </button>
 
-    // على الشاشات الصغيرة: توسيط أفقي متماثل بمسافة متساوية؛ وعلى الأكبر: محاذاة مباشرة أسفل زر الجرس
-    const panelLeft = vw < 640
-      ? Math.round((vw - panelWidth) / 2)
-      : Math.round(Math.max(16, Math.min(bellCenterX - panelWidth / 2, vw - panelWidth - 16)));
-
-    const maxHeight = Math.max(240, Math.min(540, Math.floor(vh - panelTop - (vw < 768 ? 96 : 24))));
-    const originX = Math.round(bellCenterX - panelLeft);
-    const originY = Math.round(bellCenterY - panelTop);
-    const clipX = Math.max(12, Math.min(panelWidth - 12, originX));
-    const clipR = Math.ceil(Math.hypot(Math.max(clipX, panelWidth - clipX), maxHeight) + 32);
-
-    return { top: panelTop, left: panelLeft, width: panelWidth, maxHeight, originX, originY, clipX, clipR };
-  }, [bellButtonRef]);
-
-  const [anchorLayout, setAnchorLayout] = useState(computeAnchorLayout);
-
-  useLayoutEffect(() => {
-    setAnchorLayout(computeAnchorLayout());
-    const onResize = () => setAnchorLayout(computeAnchorLayout());
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, [computeAnchorLayout]);
-
-  const panelContent = (
-    <div className="fixed inset-0 z-[9999] pointer-events-none" dir="rtl">
-      {/* Overlay خفيف لإغلاق التنبيهات عند النقر خارجها مع إبقاء التركيز على الجزء العلوي */}
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        transition={{ duration: 0.2 }}
-        className="fixed inset-0 bg-black/15 dark:bg-black/35 backdrop-blur-[1px] pointer-events-auto"
-        onClick={handleClosePanel}
-      />
-
-      {/* بوب-أب الإشعارات — يفتح في الجزء العلوي أسفل الزر مباشرة وينبثق بموجة دائرية من زر الجرس */}
-      <div
-        className="fixed z-[10000] pointer-events-auto"
-        style={{
-          top: `${anchorLayout.top}px`,
-          left: `${anchorLayout.left}px`,
-          width: `${anchorLayout.width}px`,
-        }}
-      >
-        <motion.div
-          initial={{
-            opacity: 0,
-            scale: 0.22,
-            clipPath: `circle(0px at ${anchorLayout.clipX}px 0px)`,
-          }}
-          animate={{
-            opacity: 1,
-            scale: 1,
-            clipPath: `circle(${anchorLayout.clipR}px at ${anchorLayout.clipX}px 0px)`,
-          }}
-          exit={{
-            opacity: 0,
-            scale: 0.25,
-            clipPath: `circle(0px at ${anchorLayout.clipX}px 0px)`,
-          }}
-          transition={{
-            duration: 0.36,
-            ease: [0.22, 1, 0.36, 1],
-          }}
-          style={{
-            transformOrigin: `${anchorLayout.originX}px ${anchorLayout.originY}px`,
-          }}
-          className="w-full pointer-events-auto shadow-2xl rounded-[1.5rem] will-change-transform"
-        >
-          <div
-            className="bg-white/98 dark:bg-slate-900/98 backdrop-blur-2xl rounded-[1.5rem] shadow-2xl border border-slate-200/90 dark:border-slate-800 overflow-hidden ring-1 ring-black/10 flex flex-col"
-            style={{
-              maxHeight: `${anchorLayout.maxHeight}px`,
-              minHeight: '12rem',
-            }}
-          >
-          
-          {/* Header */}
-          <div className="px-[clamp(0.875rem,3vw,1.25rem)] pt-[clamp(0.75rem,2.5vw,1rem)] pb-[clamp(0.625rem,2vw,0.75rem)] flex items-center justify-between border-b border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50 shrink-0">
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center font-black">
+                <div className="w-8 h-8 rounded-xl bg-blue-500/10 text-[#0a66c2] dark:text-sky-400 flex items-center justify-center shrink-0">
                   <Bell size={16} />
                 </div>
-                <h4 className="font-black text-slate-800 dark:text-white text-[clamp(0.875rem,2.5vw,1rem)]">مركز التنبيهات</h4>
+                <h1 className="font-black text-slate-900 dark:text-white text-base sm:text-lg truncate">
+                  التنبيهات
+                </h1>
                 {unreadCount > 0 && (
-                  <span className="flex items-center gap-1 px-2.5 py-0.5 bg-rose-500 text-white rounded-full text-[10px] font-black shadow-sm shadow-rose-500/30 animate-pulse">
-                    <span className="w-1.5 h-1.5 rounded-full bg-white animate-ping" />
+                  <span className="flex items-center gap-1 px-2.5 py-0.5 bg-rose-500 text-white rounded-full text-[10px] font-black shadow-sm shadow-rose-500/30 shrink-0">
                     {unreadCount}
                   </span>
                 )}
               </div>
-              <p className="text-[10px] text-slate-400 font-bold mt-0.5 mr-10">
+              <p className="text-[11px] text-slate-400 font-bold mt-0.5 truncate">
                 {unreadCount === 0 ? 'جميع التنبيهات تمت مشاهدتها ✓' : `لديك ${unreadCount} إشعار جديد بحاجة لمتابعتك`}
               </p>
             </div>
-            
-            <div className="flex items-center gap-1.5">
-              {unreadCount > 0 && (
-                <button
-                  onClick={markAllRead}
-                  className="flex items-center gap-1 px-2.5 py-1.5 bg-blue-50 dark:bg-blue-900/40 text-blue-600 dark:text-blue-300 rounded-xl text-[10px] font-black hover:bg-blue-100 dark:hover:bg-blue-800/60 transition-all active:scale-95 border border-blue-200/40 dark:border-blue-700/30 cursor-pointer"
-                  title="تمييز جميع الإشعارات كمقروءة"
-                >
-                  <CheckCheck size={13} />
-                  <span>قراءة الكل</span>
-                </button>
-              )}
+          </div>
 
-              {readCount > 0 && (
-                <button
-                  onClick={handleDeleteRead}
-                  className="p-2 bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 rounded-xl text-[10px] font-black hover:bg-rose-100 dark:hover:bg-rose-900/60 transition-all active:scale-95 border border-rose-200/40 dark:border-rose-800/40 cursor-pointer"
-                  title="حذف الإشعارات المقروءة"
-                >
-                  <Trash2 size={14} />
-                </button>
-              )}
-
-              <button 
-                onClick={handleClosePanel} 
-                className="p-2 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-all text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+          <div className="flex items-center gap-1.5 shrink-0">
+            {unreadCount > 0 && (
+              <button
+                type="button"
+                onClick={markAllRead}
+                className="flex items-center gap-1 px-3 py-2 bg-blue-50 dark:bg-blue-900/40 text-[#0a66c2] dark:text-blue-300 rounded-xl text-[11px] font-black hover:bg-blue-100 dark:hover:bg-blue-800/60 transition-all active:scale-95 border border-blue-200/40 dark:border-blue-700/30 cursor-pointer"
+                title="تمييز جميع الإشعارات كمقروءة"
               >
-                <X size={16} />
+                <CheckCheck size={14} />
+                <span className="hidden sm:inline">قراءة الكل</span>
               </button>
-            </div>
-          </div>
+            )}
 
-          {/* Quick Filter Tabs (مخطط تبويبات احترافي كما في التطبيقات الكبرى) */}
-          <div className="flex items-center gap-1 px-3 py-2 bg-slate-50/80 dark:bg-slate-950/50 border-b border-slate-100 dark:border-slate-800 overflow-x-auto no-scrollbar">
-            {[
-              { id: 'all', label: 'الكل', count: notifications.length },
-              { id: 'unread', label: 'غير مقروءة', count: unreadCount, highlight: unreadCount > 0 },
-              ...(canUseNetwork ? [{ id: 'connections', label: 'التواصل 🤝' }] : []),
-              { id: 'jobs_social', label: 'الوظائف 💼' }
-            ].map(f => {
-              const active = filter === f.id;
-              return (
-                <button
-                  key={f.id}
-                  onClick={() => setFilter(f.id as any)}
-                  className={`flex items-center justify-center gap-1 px-3 py-1.5 rounded-xl text-[11px] font-black transition-all whitespace-nowrap cursor-pointer ${
-                    active
-                      ? 'bg-blue-600 text-white shadow-sm shadow-blue-500/25'
-                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-white dark:hover:bg-slate-800'
-                  }`}
-                >
-                  <span>{f.label}</span>
-                  {typeof f.count === 'number' && (
-                    <span className={`text-[9px] px-1.5 py-0.2 rounded-md ${
-                      active 
-                        ? 'bg-white/20 text-white' 
-                        : f.highlight
-                          ? 'bg-rose-500/10 text-rose-500 dark:text-rose-400 font-black'
-                          : 'bg-slate-200/60 dark:bg-slate-800 text-slate-400'
-                    }`}>
-                      {f.count}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Notifications List with Seen-On-View Tracking */}
-          <div className="flex-1 min-h-0 overflow-y-auto custom-chat-scroll divide-y divide-slate-100/80 dark:divide-slate-800/60">
-            {filteredNotifs.length === 0 ? (
-              <div className="py-16 text-center px-4 space-y-3">
-                <div className="w-16 h-16 bg-blue-50 dark:bg-slate-800 rounded-3xl flex items-center justify-center mx-auto text-blue-500 dark:text-blue-400 shadow-sm">
-                  <Bell size={28} />
-                </div>
-                <div>
-                  <h5 className="text-sm font-black text-slate-800 dark:text-slate-200">
-                    {filter === 'unread' ? 'لا توجد إشعارات غير مقروءة' : 'صندوق التنبيهات فارغ حالياً'}
-                  </h5>
-                  <p className="text-slate-400 text-xs font-medium max-w-[260px] mx-auto mt-1 leading-relaxed">
-                    {filter === 'unread' 
-                      ? 'لقد اطّلعت على كامل الأنشطة والتنبيهات بنجاح!' 
-                      : 'ستظهر هنا طلبات التواصل، وتفاعلات منشوراتك، وتحديثات الوظائف فور وصولها.'}
-                  </p>
-                </div>
-                {filter === 'unread' && readCount > 0 && (
-                  <button
-                    onClick={() => setFilter('all')}
-                    className="px-4 py-2 bg-blue-50 dark:bg-blue-900/40 text-blue-600 dark:text-blue-300 rounded-xl text-xs font-black hover:bg-blue-100 transition-all inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
-                  >
-                    <Eye size={13} />
-                    <span>عرض التنبيهات السابقة ({readCount})</span>
-                  </button>
-                )}
-              </div>
-            ) : (
-              <>
-                {groupedNotifs.map((group) => (
-                  <div key={group.label}>
-                    {/* فاصل اليوم اللاصق — نمط واتساب/تلكرام */}
-                    <div className="sticky top-0 z-10 px-4 py-1.5 bg-slate-100/90 dark:bg-slate-800/90 backdrop-blur-md border-y border-slate-200/60 dark:border-slate-700/50">
-                      <span className="text-[10px] font-black text-slate-500 dark:text-slate-300 tracking-wide">{group.label}</span>
-                    </div>
-                    <AnimatePresence>
-                      {group.items.map((n, idx) => {
-                        const isRead = n.read || readNotifIds.has(n.id);
-                        const sender = findNotificationSender(n);
-
-                        return (
-                          <NotificationItemRow
-                            key={n.id}
-                            notification={n}
-                            isRead={isRead}
-                            sender={sender}
-                            onAutoSeen={handleAutoSeen}
-                            onManualClick={handleManualClick}
-                            onToggleRead={toggleReadStatus}
-                            onAcceptSync={handleAcceptSync}
-                            onDelete={handleDeleteSingle}
-                            onOpenProfile={handleOpenSenderProfile}
-                            onSendMessage={handleSendMessageToSender}
-                            addToast={addToast}
-                            idx={idx}
-                          />
-                        );
-                      })}
-                    </AnimatePresence>
-                  </div>
-                ))}
-              </>
+            {readCount > 0 && (
+              <button
+                type="button"
+                onClick={handleDeleteRead}
+                className="p-2 bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 rounded-xl text-xs font-black hover:bg-rose-100 dark:hover:bg-rose-900/60 transition-all active:scale-95 border border-rose-200/40 dark:border-rose-800/40 cursor-pointer"
+                title="حذف الإشعارات المقروءة"
+              >
+                <Trash2 size={15} />
+              </button>
             )}
           </div>
+        </div>
 
-          {/* Footer stats bar */}
-          <div className="px-5 py-2.5 bg-slate-50 dark:bg-slate-950/60 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[10px] font-bold text-slate-400 shrink-0">
-            <span>إجمالي التنبيهات: {notifications.length}</span>
-            <span>المقروءة: {readCount} • الجديدة: {unreadCount}</span>
-          </div>
-          </div>
-        </motion.div>
+        {/* Quick Filter Tabs */}
+        <div className="flex items-center gap-1.5 px-4 sm:px-6 py-2.5 bg-slate-50/80 dark:bg-slate-950/50 border-b border-slate-100 dark:border-slate-800 overflow-x-auto no-scrollbar">
+          {[
+            { id: 'all', label: 'الكل', count: notifications.length },
+            { id: 'unread', label: 'غير مقروءة', count: unreadCount, highlight: unreadCount > 0 },
+            ...(canUseNetwork ? [{ id: 'connections', label: 'التواصل 🤝' }] : []),
+            { id: 'jobs_social', label: 'الوظائف 💼' }
+          ].map(f => {
+            const active = filter === f.id;
+            return (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setFilter(f.id as any)}
+                className={`flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-black transition-all whitespace-nowrap cursor-pointer ${
+                  active
+                    ? 'bg-[#0a66c2] text-white shadow-sm shadow-blue-500/25'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-white dark:hover:bg-slate-800 border border-transparent hover:border-slate-200 dark:hover:border-slate-700'
+                }`}
+              >
+                <span>{f.label}</span>
+                {typeof f.count === 'number' && (
+                  <span className={`text-[10px] px-1.5 rounded-md ${
+                    active
+                      ? 'bg-white/20 text-white'
+                      : f.highlight
+                        ? 'bg-rose-500/10 text-rose-500 dark:text-rose-400 font-black'
+                        : 'bg-slate-200/60 dark:bg-slate-800 text-slate-400'
+                  }`}>
+                    {f.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Notifications List */}
+        <div className="divide-y divide-slate-100/80 dark:divide-slate-800/60 min-h-[50vh]">
+          {filteredNotifs.length === 0 ? (
+            <div className="py-20 text-center px-4 space-y-3">
+              <div className="w-16 h-16 bg-blue-50 dark:bg-slate-800 rounded-3xl flex items-center justify-center mx-auto text-[#0a66c2] dark:text-sky-400 shadow-sm">
+                <Bell size={28} />
+              </div>
+              <div>
+                <h5 className="text-sm sm:text-base font-black text-slate-800 dark:text-slate-200">
+                  {filter === 'unread' ? 'لا توجد إشعارات غير مقروءة' : 'صندوق التنبيهات فارغ حالياً'}
+                </h5>
+                <p className="text-slate-400 text-xs font-medium max-w-[300px] mx-auto mt-1 leading-relaxed">
+                  {filter === 'unread'
+                    ? 'لقد اطّلعت على كامل الأنشطة والتنبيهات بنجاح!'
+                    : 'ستظهر هنا طلبات التواصل، وتفاعلات منشوراتك، وتحديثات الوظائف فور وصولها.'}
+                </p>
+              </div>
+              {filter === 'unread' && readCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setFilter('all')}
+                  className="px-4 py-2 bg-blue-50 dark:bg-blue-900/40 text-[#0a66c2] dark:text-blue-300 rounded-xl text-xs font-black hover:bg-blue-100 transition-all inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+                >
+                  <Eye size={13} />
+                  <span>عرض التنبيهات السابقة ({readCount})</span>
+                </button>
+              )}
+            </div>
+          ) : (
+            <>
+              {groupedNotifs.map((group) => (
+                <div key={group.label}>
+                  <div className="sticky top-[73px] z-10 px-4 sm:px-6 py-2 bg-slate-100/95 dark:bg-slate-800/95 backdrop-blur-md border-y border-slate-200/60 dark:border-slate-700/50">
+                    <span className="text-[11px] font-black text-slate-500 dark:text-slate-300 tracking-wide">{group.label}</span>
+                  </div>
+                  <AnimatePresence>
+                    {group.items.map((n, idx) => {
+                      const isRead = n.read || readNotifIds.has(n.id);
+                      const sender = findNotificationSender(n);
+
+                      return (
+                        <NotificationItemRow
+                          key={n.id}
+                          notification={n}
+                          isRead={isRead}
+                          sender={sender}
+                          onAutoSeen={handleAutoSeen}
+                          onManualClick={handleManualClick}
+                          onToggleRead={toggleReadStatus}
+                          onAcceptSync={handleAcceptSync}
+                          onDelete={handleDeleteSingle}
+                          onOpenProfile={handleOpenSenderProfile}
+                          onSendMessage={handleSendMessageToSender}
+                          addToast={addToast}
+                          idx={idx}
+                        />
+                      );
+                    })}
+                  </AnimatePresence>
+                </div>
+              ))}
+            </>
+          )}
+        </div>
+
+        {/* Footer stats bar */}
+        <div className="px-5 py-3 bg-slate-50 dark:bg-slate-950/60 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[11px] font-bold text-slate-400">
+          <span>إجمالي التنبيهات: {notifications.length}</span>
+          <span>المقروءة: {readCount} • الجديدة: {unreadCount}</span>
+        </div>
       </div>
-    </div>
+    </motion.div>
   );
-
-  return typeof document !== 'undefined' ? createPortal(panelContent, document.body) : panelContent;
 };

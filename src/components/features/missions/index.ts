@@ -10,3 +10,5 @@ export * from './CourseDetailModal';
 export * from './ApplyCourseModal';
 export * from './AnalyticsDashboard';
 export * from './JobCategoriesCard';
+export * from './IraqJobsMapCard';
+export * from './SeekerDashboardPanel';

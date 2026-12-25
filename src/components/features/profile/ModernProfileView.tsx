@@ -35,6 +35,7 @@ import { getJobCategory } from '../../../lib/utils/jobCategoryUtils';
 interface ModernProfileViewProps {
   profile: AppUser;
   isMe: boolean;
+  isEditing?: boolean;
   user: any;
   onBack?: () => void;
   addToast: (msg: string, type?: any) => void;
@@ -50,6 +51,7 @@ interface ModernProfileViewProps {
 export function ModernProfileView({
   profile,
   isMe,
+  isEditing = false,
   user,
   onBack,
   addToast,
@@ -72,6 +74,8 @@ export function ModernProfileView({
     setActiveTab,
     addToast: contextAddToast,
     appUser,
+    isEditingProfile,
+    setIsEditingProfile,
     handleDeletePost,
     handleDeleteJob,
     platformSettings,
@@ -85,7 +89,7 @@ export function ModernProfileView({
   const [profileDetailFeed, setProfileDetailFeed] = useState<{ type: 'post' | 'job'; items: any[]; index: number } | null>(null);
   const [editingProfilePost, setEditingProfilePost] = useState<Post | null>(null);
   const [editingProfileJob, setEditingProfileJob] = useState<Job | null>(null);
-  const [isEditingInfo, setIsEditingInfo] = useState(false);
+  const [isEditingInfo, setIsEditingInfo] = useState(() => Boolean(isMe && (isEditing || isEditingProfile)));
   const [name, setName] = useState(activeProfile?.name || '');
   const [companyName, setCompanyName] = useState(
     activeProfile?.companyName || (activeProfile as any)?.company_name || ''
@@ -945,6 +949,7 @@ export function ModernProfileView({
         );
       }
       setIsEditingInfo(false);
+      setIsEditingProfile?.(false);
       window.dispatchEvent(new CustomEvent('prolink_cv_updated', { detail: syncedCvData }));
       addToast('✅ تم حفظ المعلومات الشخصية وبيانات التواصل بنجاح!', 'success');
     } catch (err: any) {
@@ -953,6 +958,13 @@ export function ModernProfileView({
       setSavingInfo(false);
     }
   };
+
+  useEffect(() => {
+    if (isMe && (isEditing || isEditingProfile)) {
+      setActiveProfileTab('info');
+      setIsEditingInfo(true);
+    }
+  }, [isMe, isEditing, isEditingProfile]);
 
   // ─── 4. Save Contact Info (الهاتف + البريد الإلكتروني مع المزامنة) ──────────
   const handleSavePhone = async () => {
@@ -1307,7 +1319,11 @@ export function ModernProfileView({
                 type="button"
                 onClick={() => {
                   setActiveProfileTab('info');
-                  setIsEditingInfo(prev => !prev);
+                  setIsEditingInfo(prev => {
+                    const next = !prev;
+                    setIsEditingProfile?.(next);
+                    return next;
+                  });
                 }}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-black transition-all active:scale-95 cursor-pointer ${isEditingInfo
                   ? 'bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-white'
@@ -1783,7 +1799,13 @@ export function ModernProfileView({
               {isMe && (
                 <button
                   type="button"
-                  onClick={() => setIsEditingInfo(prev => !prev)}
+                  onClick={() => {
+                    setIsEditingInfo(prev => {
+                      const next = !prev;
+                      setIsEditingProfile?.(next);
+                      return next;
+                    });
+                  }}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 dark:bg-blue-900/30 text-[#0a66c2] dark:text-blue-300 border border-blue-200/60 dark:border-blue-800/50 text-xs font-black hover:bg-blue-100 transition-all cursor-pointer shrink-0"
                 >
                   <Pencil size={13} />

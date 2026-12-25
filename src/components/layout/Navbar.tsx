@@ -198,13 +198,11 @@ export const Navbar: React.FC<NavbarProps> = ({
               <NavbarItem
                 icon={<Bell size={22} />}
                 label="الإشعارات"
-                active={showNotifications}
+                active={activeTab === 'notifications' || showNotifications}
                 onClick={(e) => {
                   e?.preventDefault();
-                  if (bellButtonRef && desktopBellRef.current) {
-                    bellButtonRef.current = desktopBellRef.current;
-                  }
-                  setShowNotifications(!showNotifications);
+                  setShowNotifications(false);
+                  setActiveTab(activeTab === 'notifications' ? 'home' : 'notifications');
                 }}
               />
               {unreadNotificationsCount > 0 && (
@@ -343,14 +341,12 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <button
                   ref={mobileBellRef}
                   type="button"
-                  onClick={(e) => {
-                    if (bellButtonRef) {
-                      bellButtonRef.current = e.currentTarget;
-                    }
-                    setShowNotifications(!showNotifications);
+                  onClick={() => {
+                    setShowNotifications(false);
+                    setActiveTab(activeTab === 'notifications' ? 'home' : 'notifications');
                   }}
                   aria-label="الإشعارات"
-                  className={`p-2.5 rounded-2xl transition-all border active:scale-90 cursor-pointer ${showNotifications
+                  className={`p-2.5 rounded-2xl transition-all border active:scale-90 cursor-pointer ${activeTab === 'notifications' || showNotifications
                     ? 'bg-blue-50 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400 border-blue-200 dark:border-blue-700/60 shadow-xs'
                     : 'bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 border-slate-100/80 dark:border-slate-700/60'
                     }`}

@@ -604,6 +604,14 @@ function App() {
     addToast,
   });
 
+  // Redirect any legacy popup notification trigger to the dedicated full-page Notifications view
+  useEffect(() => {
+    if (showNotifications) {
+      setShowNotifications(false);
+      setActiveTab('notifications');
+    }
+  }, [showNotifications, setShowNotifications, setActiveTab]);
+
 
   // Global hook for PeerJS closing
   React.useEffect(() => {
@@ -1076,19 +1084,6 @@ function App() {
           />
 
           {/* ApplyJobModal moved outside main to avoid z-index conflict with MobileNav */}
-
-          <AnimatePresence mode="wait">
-            {showNotifications && (
-              <NotificationPanel
-                key="notification-panel"
-                notifications={notifications} readNotifIds={readNotifIds}
-                setReadNotifIds={setReadNotifIds} setNotifications={setNotifications}
-                setShowNotifications={setShowNotifications} setActiveTab={setActiveTab}
-                handleAcceptSync={handleAcceptSync} addToast={addToast}
-                bellButtonRef={bellButtonRef}
-              />
-            )}
-          </AnimatePresence>
 
           {/* Left: Profile & Links (Home only) */}
           {activeTab === 'home' && (
@@ -1649,6 +1644,33 @@ function App() {
                 </motion.div>
               )}
 
+              {/* ─── Notifications Full Page ─── */}
+              {activeTab === 'notifications' && (
+                <motion.div
+                  key="notifications-full-page"
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.18, ease: 'easeOut' }}
+                  className="pb-safe-bottom px-1 md:px-0"
+                >
+                  <NotificationPanel
+                    notifications={notifications}
+                    readNotifIds={readNotifIds}
+                    setReadNotifIds={setReadNotifIds}
+                    setNotifications={setNotifications}
+                    setShowNotifications={setShowNotifications}
+                    setActiveTab={setActiveTab}
+                    handleAcceptSync={handleAcceptSync}
+                    addToast={addToast}
+                    onBack={() => {
+                      setShowNotifications(false);
+                      setActiveTab('home');
+                    }}
+                  />
+                </motion.div>
+              )}
+
               {/* ─── Settings Page ─── */}
               {activeTab === 'settings' && appUser && (
                 <motion.div
@@ -1758,6 +1780,7 @@ function App() {
                     setReturnToJob(null);
                   }}
                   onBack={() => {
+                    setIsEditingProfile(false);
                     if (returnToDetailFeed) {
                       const prevTab = returnToDetailFeed.prevTab || 'home';
                       const savedFeed = { type: returnToDetailFeed.type, items: returnToDetailFeed.items, initialIndex: returnToDetailFeed.initialIndex };

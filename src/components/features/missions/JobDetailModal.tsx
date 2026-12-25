@@ -1,13 +1,15 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { ArrowRight, Send, MapPin, DollarSign, Tag, FileText, Clock, Briefcase, MessageSquare, Home } from 'lucide-react';
+import { ArrowRight, Send, MapPin, DollarSign, Tag, FileText, Clock, Briefcase, MessageCircle, Home, Phone, Mail, Check } from 'lucide-react';
 
 import { Job } from '../../../types';
-import { safeTimeAgo } from '../../../lib/utils/formatDate';
+import { safeTimeAgo, parseDateSafe } from '../../../lib/utils/formatDate';
 import { BilingualSmartText } from '../../../lib/utils/bilingualText';
 import { JobCandidatesPanel } from './JobCandidatesPanel';
 import { useAppContext } from '../../../contexts/AppContext';
 import { getJobCategory, cleanJobDescription, isJobActive } from '../../../lib/utils/jobCategoryUtils';
+import { useAppliedJobIds } from '../../../lib/hooks/useAppliedJobIds';
+import { getRealContactEmail, normalizeIraqiPhone, whatsappUrl, telUrl, mailtoUrl } from '../../../lib/utils/contact';
 
 interface JobDetailModalProps {
   job: Job | null;
@@ -26,6 +28,8 @@ export const JobDetailModal: React.FC<JobDetailModalProps> = ({ job, onClose, on
   const usersList = allUsers.length > 0 ? allUsers : contextAllUsers;
   const [applicationText, setApplicationText] = useState('');
   const isActive = isJobActive(job);
+  const appliedJobIds = useAppliedJobIds(appUser?.id);
+  const hasApplied = Boolean(job?.id && appliedJobIds.has(job.id));
 
   // 🛡️ Mobile & Browser Back-Button Handling
   React.useEffect(() => {
@@ -140,6 +144,50 @@ export const JobDetailModal: React.FC<JobDetailModalProps> = ({ job, onClose, on
             </div>
           </div>
 
+          {/* How To Apply & Direct Contact Box */}
+          {(() => {
+            const pubPhone = publisher?.phone || (job as any).phone || '';
+            const pubEmail = getRealContactEmail(publisher?.email || (job as any).email || '');
+            const hasPhone = Boolean(normalizeIraqiPhone(pubPhone));
+            const hasEmail = Boolean(pubEmail);
+            return (
+              <div className="p-4 rounded-2xl bg-slate-900 dark:bg-slate-950 text-white border border-slate-800 shadow-lg space-y-3">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="text-[11px] font-black text-slate-300 uppercase tracking-wider">كيفية التقديم والتواصل</span>
+                  {hasApplied && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[11px] font-black">
+                      <Check size={12} />
+                      تم التقديم مسبقاً
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {hasPhone && (
+                    <>
+                      <a href={whatsappUrl(pubPhone)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black transition-all">
+                        <MessageCircle size={14} />
+                        <span>واتساب</span>
+                      </a>
+                      <a href={telUrl(pubPhone)} className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs font-black transition-all" dir="ltr">
+                        <Phone size={14} />
+                        <span>{pubPhone}</span>
+                      </a>
+                    </>
+                  )}
+                  {hasEmail && (
+                    <a href={mailtoUrl(pubEmail, `تقديم على وظيفة ${job.title || ''} - عمل`)} className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0a66c2] hover:bg-blue-500 text-white text-xs font-black transition-all">
+                      <Mail size={14} />
+                      <span>إرسال عبر البريد</span>
+                    </a>
+                  )}
+                  {!hasPhone && !hasEmail && (
+                    <p className="text-[11px] font-bold text-slate-400">اضغط على زر التقديم بالأسفل لإرسال طلبك وسيرتك الذاتية (ATS) مباشرة.</p>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+
           {/* Job Description */}
           <div className="relative">
             <div className="flex items-center gap-3 mb-4">
@@ -156,16 +204,23 @@ export const JobDetailModal: React.FC<JobDetailModalProps> = ({ job, onClose, on
         <div className="p-5 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0 space-y-2.5" style={{ paddingBottom: 'max(calc(env(safe-area-inset-bottom, 0px) + 80px), 96px)' }}>
           <button
             onClick={() => onApply(job, applicationText)}
-            disabled={!isActive || isPublisher}
+            disabled={!isActive || isPublisher || isEmployer || hasApplied}
             className={`w-full flex items-center justify-center gap-3 py-4 rounded-2xl font-black text-sm transition-all active:scale-[0.98] ${
-              isPublisher
+              hasApplied
+                ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 shadow-none cursor-default'
+                : isPublisher
                 ? 'bg-amber-500/20 text-amber-600 dark:text-amber-400 border border-amber-400/30 cursor-not-allowed shadow-none'
                 : isActive
                 ? 'bg-gradient-to-r from-[#0a66c2] via-[#0052a3] to-[#004182] text-white shadow-lg shadow-blue-200 dark:shadow-blue-900/30 hover:brightness-110'
                 : 'bg-slate-200 dark:bg-slate-800 text-slate-400 shadow-none cursor-not-allowed'
             }`}
           >
-            {isPublisher ? (
+            {hasApplied ? (
+              <>
+                <Check size={18} />
+                <span>تم التقديم على هذه الوظيفة ✓</span>
+              </>
+            ) : isPublisher ? (
               <span>أنت ناشر هذه الوظيفة 🏢 (لا يمكنك التقديم)</span>
             ) : !isActive ? (
               <span>التقديم مغلق حالياً على هذه الوظيفة 🔒</span>

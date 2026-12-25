@@ -29,6 +29,7 @@ interface ProfilePageProps {
 export function ProfilePage({
   profile,
   isMe,
+  isEditing,
   user,
   onBack,
   addToast,
@@ -43,6 +44,7 @@ export function ProfilePage({
     <ModernProfileView
       profile={profile}
       isMe={isMe}
+      isEditing={isEditing}
       user={user}
       onBack={onBack}
       addToast={addToast || (() => {})}

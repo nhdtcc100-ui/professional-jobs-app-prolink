@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { Job, AppUser } from '../../../types';
 import { useAppContext } from '../../../contexts/AppContext';
-import { safeTimeAgo } from '../../../lib/utils/formatDate';
+import { safeTimeAgo, parseDateSafe } from '../../../lib/utils/formatDate';
 import { supabase } from '../../../lib/supabase';
 import { jobService } from '../../../lib/services/jobService';
 import { getJobCategory, cleanJobDescription, isJobActive } from '../../../lib/utils/jobCategoryUtils';
@@ -19,12 +19,43 @@ interface JobCardProps {
   delay?: number;
   compact?: boolean;
   matchScore?: number;
+  hasApplied?: boolean;
+  onQuickApply?: (job: Job) => void;
+  onDismissJob?: (jobId: string) => void;
   onEditJob?: (job: Job) => void;
   onDeleteJob?: (jobId: string) => void | boolean | Promise<void | boolean>;
   onPublisherClick?: (employer: any) => void;
 }
 
-export const JobCard = React.memo(({ job, onClick, delay = 0, compact = false, matchScore = 0, onEditJob, onDeleteJob, onPublisherClick }: JobCardProps) => {
+const MatchRing: React.FC<{ score: number }> = ({ score }) => {
+  const radius = 14;
+  const circumference = 2 * Math.PI * radius;
+  const clamped = Math.max(0, Math.min(100, score));
+  const filled = (clamped / 100) * circumference;
+  const color = clamped >= 70 ? '#10b981' : clamped >= 45 ? '#0a66c2' : '#f59e0b';
+
+  return (
+    <div className="inline-flex items-center gap-1.5 shrink-0" title={`نسبة التطابق ${clamped}%`}>
+      <div className="relative w-9 h-9 shrink-0">
+        <svg width="36" height="36" className="-rotate-90">
+          <circle cx="18" cy="18" r={radius} fill="none" stroke="currentColor" strokeWidth="3" className="text-slate-200 dark:text-slate-700" />
+          <circle
+            cx="18" cy="18" r={radius}
+            fill="none" stroke={color} strokeWidth="3"
+            strokeDasharray={`${filled} ${circumference}`}
+            strokeLinecap="round"
+          />
+        </svg>
+        <span className="absolute inset-0 flex items-center justify-center text-[9px] font-black text-slate-800 dark:text-white">
+          {clamped}%
+        </span>
+      </div>
+      <span className="text-[10px] font-black" style={{ color }}>مطابق</span>
+    </div>
+  );
+};
+
+export const JobCard = React.memo(({ job, onClick, delay = 0, compact = false, matchScore = 0, hasApplied = false, onQuickApply, onDismissJob, onEditJob, onDeleteJob, onPublisherClick }: JobCardProps) => {
   const { allUsers, appUser, addToast, refreshData } = useAppContext();
   
   const employer = React.useMemo(() => allUsers.find(u => u.id === job.employer_id), [allUsers, job.employer_id]);
@@ -37,19 +68,31 @@ export const JobCard = React.memo(({ job, onClick, delay = 0, compact = false, m
   }
   const coverUrl = rawCover || 'https://images.unsplash.com/photo-1557683316-973673baf926?w=800&q=80';
   const isActive = isJobActive(job);
+  const postedDate = parseDateSafe(job.postedAt || (job as any).created_at);
+  const isRecentJob = Boolean(postedDate && Date.now() - postedDate.getTime() <= 48 * 3600 * 1000);
 
-  // ── Bookmark state (localStorage) ──────────────────────────────
+  // ── Bookmark state (localStorage + cross-view sync) ──────────────
   const getSaved = () => {
     try { return JSON.parse(localStorage.getItem('prolink_saved_jobs') || '[]') as string[]; } catch { return []; }
   };
   const [isBookmarked, setIsBookmarked] = useState(() => getSaved().includes(job.id));
 
+  useEffect(() => {
+    const syncBookmark = () => setIsBookmarked(getSaved().includes(job.id));
+    window.addEventListener('prolink_saved_jobs_updated', syncBookmark);
+    return () => window.removeEventListener('prolink_saved_jobs_updated', syncBookmark);
+  }, [job.id]);
+
   const toggleBookmark = (e: React.MouseEvent) => {
     e.stopPropagation();
     const saved = getSaved();
     const next = isBookmarked ? saved.filter((id: string) => id !== job.id) : [...saved, job.id];
-    localStorage.setItem('prolink_saved_jobs', JSON.stringify(next));
+    try {
+      localStorage.setItem('prolink_saved_jobs', JSON.stringify(next));
+      window.dispatchEvent(new CustomEvent('prolink_saved_jobs_updated', { detail: next }));
+    } catch {}
     setIsBookmarked(!isBookmarked);
+    if (addToast) addToast(!isBookmarked ? 'تم حفظ الوظيفة في قائمة المفضلة 🔖' : 'تمت إزالة الوظيفة من المحفوظات', 'info');
   };
 
   // Check if current user is the publisher of this job or admin
@@ -164,49 +207,143 @@ export const JobCard = React.memo(({ job, onClick, delay = 0, compact = false, m
   }
 
   if (compact) {
+    const snippet = cleanJobDescription(job.description);
     return (
       <motion.div
-        initial={{ opacity: 0, x: -10 }}
-        animate={{ opacity: 1, x: 0 }}
-        transition={{ delay: Math.min(delay, 0.3), duration: 0.3 }}
+        initial={{ opacity: 0, y: 6 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: Math.min(delay, 0.25), duration: 0.25 }}
         onClick={() => onClick(job)}
-        className={`group bg-white dark:bg-slate-800/90 border rounded-[1.5rem] overflow-hidden cursor-pointer transition-all duration-300 active:scale-[0.99] flex items-center p-3 gap-4 border-slate-100 dark:border-slate-700 hover:shadow-md hover:border-blue-100 dark:hover:border-blue-900 diwani-neon-card diwani-neon-card--compact ${!isActive && 'opacity-70'}`}
-      >        <div className="w-12 h-12 rounded-xl border border-slate-100 dark:border-slate-700 overflow-hidden bg-slate-50 dark:bg-slate-900 shrink-0">
-          <img src={avatarUrl} alt={job.company} className="w-full h-full object-cover" />
-        </div>
+        className={`group relative bg-white dark:bg-slate-800/95 border rounded-[1.5rem] overflow-hidden cursor-pointer transition-all duration-300 active:scale-[0.99] p-3.5 sm:p-4 border-slate-200/80 dark:border-slate-700/80 hover:shadow-md hover:border-blue-200 dark:hover:border-blue-800 diwani-neon-card diwani-neon-card--compact ${!isActive ? 'opacity-75' : ''}`}
+      >
+        {/* Top Row: Company Logo + Title + Bookmark/Dismiss */}
+        <div className="relative z-10 flex items-start gap-3">
+          <div
+            onClick={(e) => {
+              if (!employer || !onPublisherClick) return;
+              e.stopPropagation();
+              onPublisherClick(employer);
+            }}
+            className={`w-12 h-12 rounded-2xl border border-slate-200/80 dark:border-slate-700 overflow-hidden bg-slate-50 dark:bg-slate-900 shrink-0 shadow-xs ${employer && onPublisherClick ? 'cursor-pointer hover:ring-2 hover:ring-blue-500' : ''}`}
+          >
+            <img src={avatarUrl} alt={job.company} className="w-full h-full object-cover" />
+          </div>
 
-        <div className="flex-1 min-w-0">
-          <h4 className="font-black text-slate-800 dark:text-white text-sm truncate group-hover:text-[#0a66c2] transition-colors">
-            {job.title}
-          </h4>
-          <div className="flex items-center gap-3 mt-0.5">
-            <span className="text-[10px] font-bold text-slate-400 truncate">{job.company}</span>
-            {job.location && (
-              <span className="text-[10px] font-bold text-blue-500 flex items-center gap-1">
-                <MapPin size={10} /> {job.location}
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <h4 className="font-black text-slate-900 dark:text-white text-sm sm:text-base truncate group-hover:text-[#0a66c2] dark:group-hover:text-blue-400 transition-colors">
+                {job.title}
+              </h4>
+              {isRecentJob && isActive && (
+                <span className="px-2 py-0.5 rounded-full bg-[#0a66c2] text-white text-[9px] font-black shrink-0">
+                  جديد
+                </span>
+              )}
+              {!isActive && (
+                <span className="px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-500 dark:text-slate-300 text-[9px] font-black shrink-0">
+                  مغلق
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5 mt-0.5 text-[11px] font-bold text-slate-500 dark:text-slate-400 flex-wrap">
+              <span className="truncate text-slate-700 dark:text-slate-300 font-extrabold">{job.company}</span>
+              {employer?.isPro && <CheckCircle size={12} className="text-[#0a66c2] shrink-0" />}
+              <span className="text-slate-300 dark:text-slate-600">•</span>
+              <span className="text-[10px] font-black text-blue-600 dark:text-blue-400">{getJobCategory(job)}</span>
+            </div>
+
+            {/* Meta Info Row: Location · Type · Salary */}
+            <div className="flex items-center flex-wrap gap-x-2.5 gap-y-1 mt-1.5 text-[10.5px] font-bold text-slate-500 dark:text-slate-400">
+              {job.location && (
+                <span className="inline-flex items-center gap-1 text-slate-700 dark:text-slate-300">
+                  <MapPin size={11} className="text-blue-500 shrink-0" />
+                  <span className="truncate max-w-[140px]">{job.location}</span>
+                </span>
+              )}
+              <span className="inline-flex items-center gap-1">
+                <Briefcase size={11} className="text-indigo-500 shrink-0" />
+                <span>{job.jobType || (job as any).job_type || 'دوام كامل'}</span>
               </span>
+              {job.salary && (
+                <span className="inline-flex items-center gap-1 font-black text-emerald-600 dark:text-emerald-400">
+                  <DollarSign size={11} className="shrink-0" />
+                  <span>{job.salary}</span>
+                </span>
+              )}
+            </div>
+
+            {snippet && (
+              <p className="text-[10.5px] text-slate-400 dark:text-slate-500 font-medium mt-1.5 line-clamp-1">
+                {snippet}
+              </p>
             )}
-            {job.salary && (
-              <span className="text-[10px] font-black text-emerald-500">
-                {job.salary}
-              </span>
-            )}
-            {matchScore > 0 && (
-               <span className="text-[10px] font-black text-blue-600 bg-blue-50 dark:bg-blue-900/20 px-2 py-0.5 rounded-lg flex items-center gap-1">
-                 <Sparkles size={10} className="animate-pulse" /> {matchScore}% مطابقة
-               </span>
+          </div>
+
+          <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              onClick={toggleBookmark}
+              title={isBookmarked ? 'إزالة من المحفوظات' : 'حفظ الوظيفة'}
+              className={`p-2 rounded-xl border transition-all active:scale-90 cursor-pointer ${
+                isBookmarked
+                  ? 'bg-blue-50 dark:bg-blue-950/60 border-blue-200 dark:border-blue-800 text-[#0a66c2] dark:text-sky-400'
+                  : 'bg-slate-50 dark:bg-slate-800 border-slate-200/70 dark:border-slate-700 text-slate-400 hover:text-blue-600'
+              }`}
+            >
+              <Bookmark size={14} className={isBookmarked ? 'fill-current' : ''} />
+            </button>
+            {onDismissJob && !isPublisher && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDismissJob(job.id);
+                }}
+                title="إخفاء من القائمة"
+                className="p-2 rounded-xl border border-slate-200/70 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-all active:scale-90 cursor-pointer"
+              >
+                <X size={14} />
+              </button>
             )}
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="hidden md:flex flex-col items-end gap-0.5 mr-1">
-            <span className="text-[9px] font-black text-slate-300 dark:text-slate-600">{safeTimeAgo(job.postedAt || (job as any).created_at)}</span>
-            <span className={`text-[8px] font-black px-1.5 py-0.5 rounded-md ${isActive ? 'bg-emerald-50 text-emerald-500' : 'bg-slate-100 text-slate-400'}`}>
-              {isActive ? 'مفتوح' : 'مغلق'}
+        {/* Bottom Action Bar: Quick Apply + Time + MatchRing */}
+        <div className="relative z-10 flex items-center justify-between gap-2 mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-700/60">
+          <div className="flex items-center gap-2 min-w-0">
+            {hasApplied ? (
+              <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-[11px] font-black shrink-0">
+                <Check size={13} />
+                تم التقديم
+              </span>
+            ) : onQuickApply && isActive && !isPublisher && (appUser?.role !== 'employer' || isAdmin) ? (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onQuickApply(job);
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#0a66c2] hover:bg-[#004182] text-white text-[11px] font-black shadow-sm shadow-blue-600/20 active:scale-95 transition-all cursor-pointer shrink-0"
+              >
+                <Send size={12} />
+                <span>تقديم سريع</span>
+              </button>
+            ) : (
+              <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[11px] font-black shrink-0">
+                التفاصيل
+              </span>
+            )}
+
+            <span className="inline-flex items-center gap-1 text-[10px] font-bold text-slate-400 truncate">
+              <Clock size={11} className="shrink-0" />
+              <span className="truncate">{safeTimeAgo(job.postedAt || (job as any).created_at)}</span>
             </span>
           </div>
 
+          <div className="flex items-center gap-2 shrink-0">
+            {matchScore > 0 && <MatchRing score={matchScore} />}
+          </div>
         </div>
       </motion.div>
     );
@@ -507,14 +644,33 @@ export const JobCard = React.memo(({ job, onClick, delay = 0, compact = false, m
               </>
             )}
           </div>
-          <div className="flex items-center gap-3">
-            <span className={`px-3 py-1.5 rounded-xl text-[11px] font-black transition-all duration-300 ${
-              isActive 
-                ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 group-hover:bg-blue-600 group-hover:text-white shadow-xs' 
-                : 'bg-slate-100 dark:bg-slate-800 text-slate-400'
-            }`}>
-              {isActive ? 'تفاصيل العرض' : 'عرض البيانات'}
-            </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={toggleBookmark}
+              title={isBookmarked ? 'إزالة من المحفوظات' : 'حفظ الوظيفة'}
+              className={`p-2 rounded-xl border transition-all active:scale-90 cursor-pointer ${
+                isBookmarked
+                  ? 'bg-blue-50 dark:bg-blue-950/60 border-blue-200 dark:border-blue-800 text-[#0a66c2] dark:text-sky-400'
+                  : 'bg-slate-50 dark:bg-slate-800 border-slate-200/70 dark:border-slate-700 text-slate-400 hover:text-blue-600'
+              }`}
+            >
+              <Bookmark size={14} className={isBookmarked ? 'fill-current' : ''} />
+            </button>
+            {hasApplied ? (
+              <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-[11px] font-black">
+                <Check size={13} />
+                تم التقديم
+              </span>
+            ) : (
+              <span className={`px-3 py-1.5 rounded-xl text-[11px] font-black transition-all duration-300 ${
+                isActive 
+                  ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 group-hover:bg-blue-600 group-hover:text-white shadow-xs' 
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-400'
+              }`}>
+                {isActive ? 'تفاصيل العرض' : 'عرض البيانات'}
+              </span>
+            )}
           </div>
         </div>
 

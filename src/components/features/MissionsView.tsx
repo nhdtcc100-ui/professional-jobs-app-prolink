@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Plus, Search, Briefcase, BookOpen, Sparkles, RefreshCw, MapPin } from 'lucide-react';
+import { Plus, Search, Briefcase, BookOpen, Sparkles, RefreshCw, MapPin, Bookmark, RotateCcw } from 'lucide-react';
 import { jobService, decodeAppMetaFromCoverLetter, insertNotificationSafe } from '../../lib/services/jobService';
 import { courseService } from '../../lib/services/courseService';
 import { filterAndRankJobs } from '../../lib/services/matchingService';
@@ -13,6 +13,9 @@ import { SkeletonJobCardCompact, SkeletonJobCard, SkeletonApplicationCard } from
 import { RecedeCard } from '../common/RecedeCard';
 import { SuggestedCandidates } from './missions/SuggestedCandidates';
 import { DetailFeedPage } from './DetailFeedPage';
+import { CVBuilderPage } from './profile/CVBuilderPage';
+import { useAppliedJobIds } from '../../lib/hooks/useAppliedJobIds';
+import { parseDateSafe } from '../../lib/utils/formatDate';
 import {
   JobCard,
   JobDetailModal,
@@ -24,6 +27,8 @@ import {
   CoursePostForm,
   CoursePostFormData,
   AnalyticsDashboard,
+  IraqJobsMapCard,
+  SeekerDashboardPanel,
 } from './missions';
 
 import { getJobCategory, isJobActive } from '../../lib/utils/jobCategoryUtils';
@@ -61,17 +66,29 @@ const EMPTY_COURSE_FORM: CoursePostFormData = {
 };
 
 type MainTab = 'jobs' | 'courses';
-type JobSubTab = 'discover' | 'my-posts' | 'requests' | 'analytics';
+type JobSubTab = 'discover' | 'dashboard' | 'my-posts' | 'requests' | 'analytics';
+type QuickJobFilter = 'الكل' | 'حديثة' | 'من أجلك' | 'عن بُعد' | 'دوام جزئي' | 'المحفوظة';
 
 export function MissionsView({
   jobs, appUser, allUsers, addToast, messages, onApplyJob, setActiveTab, onPublisherClick,
   initialSelectedJob, onClearInitialJob, onViewJob
 }: MissionsViewProps) {
-  const { refreshData, markJobApplicationNotificationsAsRead, handleDeleteJob: deleteJobGlobal, setJobs } = useAppContext();
+  const {
+    refreshData,
+    markJobApplicationNotificationsAsRead,
+    handleDeleteJob: deleteJobGlobal,
+    setJobs,
+    connections,
+    setSelectedProfile,
+    setIsEditingProfile,
+    setAppUser,
+  } = useAppContext();
   const isAdmin = isUserAdmin(appUser);
+  const appliedJobIds = useAppliedJobIds(appUser?.id);
 
   const [mainTab, setMainTab] = useState<MainTab>('jobs');
   const [activeSubTab, setActiveSubTab] = useState<JobSubTab>('discover');
+  const [showCVBuilderInline, setShowCVBuilderInline] = useState(false);
   const [isPosting, setIsPosting] = useState(false);
   const [isPostingCourse, setIsPostingCourse] = useState(false);
   const [showPostForm, setShowPostForm] = useState(false);
@@ -104,7 +121,45 @@ export function MissionsView({
   const [courseFormData, setCourseFormData] = useState<CoursePostFormData>(EMPTY_COURSE_FORM);
   const [searchTitle, setSearchTitle] = useState('');
   const [searchLocation, setSearchLocation] = useState('');
-  const [filterType, setFilterType] = useState('الكل');
+  const [filterType, setFilterType] = useState<QuickJobFilter>('الكل');
+  const [savedJobIds, setSavedJobIds] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem('prolink_saved_jobs') || '[]') as string[]; } catch { return []; }
+  });
+  const [hiddenJobIds, setHiddenJobIds] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem(`prolink_hidden_jobs_${appUser?.id || 'guest'}`) || '[]') as string[]; } catch { return []; }
+  });
+
+  useEffect(() => {
+    const syncSaved = () => {
+      try { setSavedJobIds(JSON.parse(localStorage.getItem('prolink_saved_jobs') || '[]')); } catch {}
+    };
+    window.addEventListener('prolink_saved_jobs_updated', syncSaved);
+    return () => window.removeEventListener('prolink_saved_jobs_updated', syncSaved);
+  }, []);
+
+  useEffect(() => {
+    try {
+      setHiddenJobIds(JSON.parse(localStorage.getItem(`prolink_hidden_jobs_${appUser?.id || 'guest'}`) || '[]'));
+    } catch {
+      setHiddenJobIds([]);
+    }
+  }, [appUser?.id]);
+
+  const handleDismissJob = React.useCallback((jobId: string) => {
+    setHiddenJobIds(prev => {
+      if (prev.includes(jobId)) return prev;
+      const next = [...prev, jobId];
+      try { localStorage.setItem(`prolink_hidden_jobs_${appUser?.id || 'guest'}`, JSON.stringify(next)); } catch {}
+      return next;
+    });
+    addToast('تم إخفاء الوظيفة من القائمة — يمكنك استعادتها لاحقاً', 'info');
+  }, [appUser?.id, addToast]);
+
+  const handleRestoreHiddenJobs = React.useCallback(() => {
+    setHiddenJobIds([]);
+    try { localStorage.removeItem(`prolink_hidden_jobs_${appUser?.id || 'guest'}`); } catch {}
+    addToast('تمت استعادة جميع الوظائف المخفية ✅', 'success');
+  }, [appUser?.id, addToast]);
   const [editingJobId, setEditingJobId] = useState<string | null>(null);
   const [editingCourseId, setEditingCourseId] = useState<string | null>(null);
   const [editCourseData, setEditCourseData] = useState<Course | null>(null);
@@ -152,7 +207,7 @@ export function MissionsView({
   useEffect(() => {
     const handleOpenJobsTab = (e: any) => {
       const tab = e?.detail;
-      if (tab && ['discover', 'my-posts', 'requests', 'analytics'].includes(tab)) {
+      if (tab && ['discover', 'dashboard', 'my-posts', 'requests', 'analytics'].includes(tab)) {
         setActiveSubTab(tab as JobSubTab);
       }
     };
@@ -514,11 +569,29 @@ export function MissionsView({
     [jobs, appUser]
   );
 
+  const savedJobsSet = React.useMemo(() => new Set(savedJobIds), [savedJobIds]);
+  const hiddenJobsSet = React.useMemo(() => new Set(hiddenJobIds), [hiddenJobIds]);
+  const mergedAppliedSet = React.useMemo(() => {
+    const next = new Set(appliedJobIds);
+    sentApplications.forEach(a => { if (a?.job_id) next.add(String(a.job_id)); });
+    return next;
+  }, [appliedJobIds, sentApplications]);
+
+  const connectionsCount = React.useMemo(() => {
+    if (!Array.isArray(connections) || !appUser?.id) return 0;
+    return connections.filter(
+      (c: any) => c.status === 'accepted' && (c.requesterId === appUser.id || c.recipientId === appUser.id)
+    ).length;
+  }, [connections, appUser?.id]);
+
   const filteredJobs = React.useMemo(() => {
     const qTitle = searchTitle.trim().toLowerCase();
     const qLoc = searchLocation.trim().toLowerCase();
+    const nowMs = Date.now();
     return rankedJobs
-      .filter(({ job }) => {
+      .filter(({ job, score }) => {
+        if (filterType !== 'المحفوظة' && hiddenJobsSet.has(job.id)) return false;
+
         const matchesTitle =
           !qTitle ||
           job.title.toLowerCase().includes(qTitle) ||
@@ -530,10 +603,43 @@ export function MissionsView({
           !qLoc ||
           (job.location || '').toLowerCase().includes(qLoc);
 
-        const matchesType = filterType === 'الكل' || (job as any).job_type === filterType || (job as any).jobType === filterType;
-        return matchesTitle && matchesLoc && matchesType;
+        const jType = String((job as any).job_type || (job as any).jobType || '').toLowerCase();
+        const jLoc = String(job.location || '').toLowerCase();
+        const postedMs = parseDateSafe(job.postedAt || (job as any).created_at)?.getTime() || 0;
+
+        let matchesQuickFilter = true;
+        if (filterType === 'حديثة') {
+          matchesQuickFilter = postedMs > 0 && (nowMs - postedMs) <= 48 * 3600 * 1000;
+        } else if (filterType === 'من أجلك') {
+          matchesQuickFilter = score > 0;
+        } else if (filterType === 'عن بُعد') {
+          matchesQuickFilter = jType.includes('بعد') || jType.includes('بُعد') || jType.includes('remote') || jLoc.includes('بعد') || jLoc.includes('بُعد') || jLoc.includes('remote');
+        } else if (filterType === 'دوام جزئي') {
+          matchesQuickFilter = jType.includes('جزئي') || jType.includes('part');
+        } else if (filterType === 'المحفوظة') {
+          matchesQuickFilter = savedJobsSet.has(job.id);
+        }
+
+        return matchesTitle && matchesLoc && matchesQuickFilter;
       });
-  }, [rankedJobs, searchTitle, searchLocation, filterType]);
+  }, [rankedJobs, searchTitle, searchLocation, filterType, savedJobsSet, hiddenJobsSet]);
+
+  const nearbyJobs = React.useMemo(() => {
+    const userCity = (appUser?.location || '').trim().toLowerCase();
+    if (!userCity) return [];
+    const tokens = userCity.split(/[\s،,/-]+/).filter(t => t.length >= 2);
+    if (tokens.length === 0) return [];
+    return jobs.filter(j => {
+      if (!isJobActive(j) || hiddenJobsSet.has(j.id)) return false;
+      const loc = (j.location || '').toLowerCase();
+      return loc && tokens.some(tok => loc.includes(tok));
+    }).slice(0, 6);
+  }, [jobs, appUser?.location, hiddenJobsSet]);
+
+  const matchingJobsCount = React.useMemo(
+    () => rankedJobs.filter(({ job, score }) => isJobActive(job) && score > 0).length,
+    [rankedJobs]
+  );
 
   // ── Post Job ─────────────────────────────────────────────────────────────────
   const handlePostJob = async () => {
@@ -904,6 +1010,19 @@ export function MissionsView({
     }
   };
 
+  // ── إذا كان منشئ السيرة الذاتية مفتوحاً من لوحة الباحث ─────────────────────────
+  if (showCVBuilderInline && appUser) {
+    return (
+      <CVBuilderPage
+        key={`missions-cv-builder-${appUser.id}`}
+        appUser={appUser}
+        onBack={() => setShowCVBuilderInline(false)}
+        addToast={addToast}
+        setAppUser={setAppUser}
+      />
+    );
+  }
+
   // ── إذا كان نموذج نشر الوظيفة مفتوحاً — اعرضه كصفحة كاملة ───────────────────────────
   if (showPostForm) {
     return (
@@ -983,8 +1102,9 @@ export function MissionsView({
                 { id: 'requests', label: 'الطلبات الواردة', badge: incomingApplications.filter(a => a.status === 'pending' && !seenAppIds.has(a.id)).length },
                 { id: 'analytics', label: 'إحصائيات' }
               ] : [
-                { id: 'discover', label: 'اكتشف الوظائف والفرص' },
-                { id: 'requests', label: `طلباتي المرسلة (${sentApplications.length})` }
+                { id: 'discover', label: 'اكتشف الوظائف' },
+                { id: 'dashboard', label: 'لوحتي' },
+                { id: 'requests', label: `طلباتي (${sentApplications.length})` }
               ];
 
               return (
@@ -1018,34 +1138,61 @@ export function MissionsView({
 
             {activeSubTab === 'discover' && (
               <>
-                <div className="bg-white dark:bg-slate-800/40 rounded-[2rem] border border-slate-100 dark:border-slate-800 shadow-sm p-5 transition-colors">
-                  <div className="flex items-center justify-between mb-4">
-                    <div className="flex items-center gap-2">
-                      <h2 className="text-xl font-black text-slate-800 dark:text-white">الفرص المهنية</h2>
-                      <button
-                        onClick={async () => {
-                          if (refreshData) await refreshData();
-                          addToast('تم تحديث قائمة الوظائف بنجاح 🔄');
-                        }}
-                        className="p-2 rounded-xl bg-slate-50 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-900/30 text-slate-500 hover:text-blue-600 transition-all border border-slate-100 dark:border-slate-700 shadow-sm active:scale-95"
-                        title="تحديث الوظائف"
-                      >
-                        <RefreshCw size={13} />
-                      </button>
+                <div className="bg-white dark:bg-slate-800/40 rounded-[2rem] border border-slate-100 dark:border-slate-800 shadow-sm p-4 sm:p-5 space-y-3.5 transition-colors">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="min-w-0">
+                        {appUser?.name && (
+                          <p className="text-[11px] font-bold text-[#0a66c2] dark:text-sky-400 truncate">
+                            أهلاً، {appUser.name.split(' ')[0]} 👋
+                          </p>
+                        )}
+                        <div className="flex items-center gap-2">
+                          <h2 className="text-lg sm:text-xl font-black text-slate-800 dark:text-white">اكتشف الوظائف</h2>
+                          <button
+                            onClick={async () => {
+                              if (refreshData) await refreshData();
+                              addToast('تم تحديث قائمة الوظائف بنجاح 🔄');
+                            }}
+                            className="p-1.5 rounded-xl bg-slate-50 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-900/30 text-slate-500 hover:text-blue-600 transition-all border border-slate-100 dark:border-slate-700 shadow-sm active:scale-95 cursor-pointer"
+                            title="تحديث الوظائف"
+                          >
+                            <RefreshCw size={13} />
+                          </button>
+                        </div>
+                      </div>
                     </div>
-                    {isJobPoster(appUser) && (
-                      <button onClick={() => setShowPostForm(true)} className="bg-blue-600 text-white px-5 py-2.5 rounded-full font-black text-xs hover:shadow-[0_0_20px_rgba(59,130,246,0.4)] flex items-center gap-2 hover:bg-blue-700 transition-all border border-transparent shadow-lg shadow-blue-500/20 active:scale-95 cursor-pointer">
-                        <Plus size={16} /> نشر وظيفة
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setFilterType(prev => prev === 'المحفوظة' ? 'الكل' : 'المحفوظة')}
+                        className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-black border transition-all active:scale-95 cursor-pointer ${
+                          filterType === 'المحفوظة'
+                            ? 'bg-[#0a66c2] text-white border-[#0a66c2] shadow-sm'
+                            : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200/80 dark:border-slate-700 hover:border-blue-300'
+                        }`}
+                        title="الوظائف المحفوظة"
+                      >
+                        <Bookmark size={14} className={filterType === 'المحفوظة' ? 'fill-current' : ''} />
+                        <span>{savedJobIds.length}</span>
                       </button>
-                    )}
+
+                      {isJobPoster(appUser) && (
+                        <button onClick={() => setShowPostForm(true)} className="bg-blue-600 text-white px-4 py-2 rounded-full font-black text-xs hover:shadow-[0_0_20px_rgba(59,130,246,0.4)] flex items-center gap-1.5 hover:bg-blue-700 transition-all border border-transparent shadow-lg shadow-blue-500/20 active:scale-95 cursor-pointer">
+                          <Plus size={15} /> نشر وظيفة
+                        </button>
+                      )}
+                    </div>
                   </div>
+
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     {/* Field 1: Job Title / Company / Keyword */}
                     <div className="relative">
                       <Search size={15} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
                       <input
-                        className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700/80 rounded-2xl pr-10 pl-8 py-3 text-xs sm:text-sm font-bold outline-none dark:text-white transition-all focus:border-blue-500 focus:bg-white dark:focus:bg-slate-900 shadow-xs"
-                        placeholder="المسمى الوظيفي أو الشركة..."
+                        className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700/80 rounded-2xl pr-10 pl-8 py-2.5 text-xs sm:text-sm font-bold outline-none dark:text-white transition-all focus:border-blue-500 focus:bg-white dark:focus:bg-slate-900 shadow-xs"
+                        placeholder="ابحث حسب الوظيفة أو الشركة..."
                         value={searchTitle}
                         onChange={e => setSearchTitle(sanitizeInput(e.target.value))}
                       />
@@ -1064,7 +1211,7 @@ export function MissionsView({
                     <div className="relative">
                       <MapPin size={15} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-blue-500 dark:text-blue-400" />
                       <input
-                        className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700/80 rounded-2xl pr-10 pl-8 py-3 text-xs sm:text-sm font-bold outline-none dark:text-white transition-all focus:border-blue-500 focus:bg-white dark:focus:bg-slate-900 shadow-xs"
+                        className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700/80 rounded-2xl pr-10 pl-8 py-2.5 text-xs sm:text-sm font-bold outline-none dark:text-white transition-all focus:border-blue-500 focus:bg-white dark:focus:bg-slate-900 shadow-xs"
                         placeholder="المدينة أو المكان (بغداد، أربيل، عن بُعد...)"
                         value={searchLocation}
                         onChange={e => setSearchLocation(sanitizeInput(e.target.value))}
@@ -1080,7 +1227,88 @@ export function MissionsView({
                       )}
                     </div>
                   </div>
+
+                  {/* Quick Filter Chips (Matching Screenshot 1) */}
+                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5" style={{ touchAction: 'pan-x pan-y' }}>
+                    {(['الكل', 'حديثة', 'من أجلك', 'عن بُعد', 'دوام جزئي', 'المحفوظة'] as QuickJobFilter[]).map(chip => {
+                      const active = filterType === chip;
+                      return (
+                        <button
+                          key={chip}
+                          type="button"
+                          onClick={() => setFilterType(chip)}
+                          className={`px-3.5 py-1.5 rounded-full text-[11px] font-black whitespace-nowrap border transition-all active:scale-95 cursor-pointer shrink-0 ${
+                            active
+                              ? 'bg-[#0a66c2] text-white border-[#0a66c2] shadow-sm shadow-blue-600/20'
+                              : 'bg-white dark:bg-slate-900/70 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-blue-300 hover:text-[#0a66c2]'
+                          }`}
+                        >
+                          {chip}{chip === 'المحفوظة' && savedJobIds.length > 0 ? ` (${savedJobIds.length})` : ''}
+                        </button>
+                      );
+                    })}
+
+                    {hiddenJobIds.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleRestoreHiddenJobs}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[10px] font-black whitespace-nowrap border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 cursor-pointer shrink-0"
+                        title="استعادة الوظائف المخفية"
+                      >
+                        <RotateCcw size={11} />
+                        استعادة المخفية ({hiddenJobIds.length})
+                      </button>
+                    )}
+                  </div>
                 </div>
+
+                {/* Interactive Iraq Cities Map Discovery Card */}
+                <IraqJobsMapCard
+                  jobs={jobs}
+                  selectedLocation={searchLocation}
+                  onSelectCity={(city) => {
+                    setSearchLocation(city);
+                    if (filterType === 'المحفوظة') setFilterType('الكل');
+                  }}
+                  onOpenJob={handleOpenJobDetail}
+                />
+
+                {/* Horizontal Nearby Jobs Strip (based on user location) */}
+                {nearbyJobs.length > 0 && !searchTitle && !searchLocation && filterType === 'الكل' && (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between px-1">
+                      <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-1.5">
+                        <MapPin size={14} className="text-[#0a66c2]" />
+                        <span>وظائف قريبة منك ({appUser?.location})</span>
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() => setSearchLocation(appUser?.location || '')}
+                        className="text-[11px] font-black text-[#0a66c2] dark:text-sky-400 hover:underline cursor-pointer"
+                      >
+                        عرض الكل
+                      </button>
+                    </div>
+                    <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-1" style={{ touchAction: 'pan-x pan-y' }}>
+                      {nearbyJobs.map(nj => (
+                        <button
+                          key={`nearby-${nj.id}`}
+                          type="button"
+                          onClick={() => handleOpenJobDetail(nj)}
+                          className="min-w-[230px] max-w-[250px] text-right rounded-2xl bg-white dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700/80 p-3 shadow-xs hover:border-blue-300 transition-all cursor-pointer shrink-0"
+                        >
+                          <p className="text-xs font-black text-slate-900 dark:text-white truncate">{nj.title}</p>
+                          <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400 truncate mt-0.5">{nj.company}</p>
+                          <div className="flex items-center justify-between gap-2 mt-2 text-[10px] font-black">
+                            <span className="text-blue-600 dark:text-sky-400 truncate">{nj.location}</span>
+                            {nj.salary && <span className="text-emerald-600 dark:text-emerald-400 shrink-0">{nj.salary}</span>}
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 {/* Smart match hint for seekers */}
                 {appUser?.role === 'seeker' && (appUser?.title || appUser?.location) && filteredJobs.some(r => r.score > 0) && (
                   <div className="flex items-center gap-2 px-1 mb-1">
@@ -1090,11 +1318,22 @@ export function MissionsView({
                     </p>
                   </div>
                 )}
-                <div className={filteredJobs.length >= 3 ? "flex flex-col gap-2" : "grid gap-4 md:grid-cols-2 lg:grid-cols-3"}>
+                <div className={filteredJobs.length >= 3 ? "flex flex-col gap-2.5" : "grid gap-4 md:grid-cols-2 lg:grid-cols-3"}>
                   {filteredJobs.length === 0 && !appsLoading ? (
-                    <div className="col-span-full py-16 text-center">
-                      <Briefcase className="mx-auto text-slate-200 mb-3" size={40} />
-                      <p className="text-sm font-bold text-slate-400">لا توجد وظائف مطابقة</p>
+                    <div className="col-span-full py-16 text-center bg-white/70 dark:bg-slate-900/50 rounded-3xl border border-slate-100 dark:border-slate-800">
+                      <Briefcase className="mx-auto text-slate-300 dark:text-slate-600 mb-3" size={40} />
+                      <p className="text-sm font-black text-slate-500 dark:text-slate-400">
+                        {filterType === 'المحفوظة' ? 'لا توجد وظائف محفوظة بعد' : 'لا توجد وظائف مطابقة للفلتر الحالي'}
+                      </p>
+                      {(filterType !== 'الكل' || searchTitle || searchLocation) && (
+                        <button
+                          type="button"
+                          onClick={() => { setFilterType('الكل'); setSearchTitle(''); setSearchLocation(''); }}
+                          className="mt-3 px-4 py-2 rounded-xl bg-[#0a66c2] text-white text-xs font-black cursor-pointer"
+                        >
+                          عرض جميع الوظائف
+                        </button>
+                      )}
                     </div>
                   ) : filteredJobs.map(({ job, score }, i) => (
                     <RecedeCard key={job.id}>
@@ -1104,6 +1343,9 @@ export function MissionsView({
                         delay={Math.min(i * 0.02, 0.2)}
                         compact={filteredJobs.length >= 3}
                         matchScore={score > 0 ? score : calculateMatchScore(job.requirements || job.description || '')}
+                        hasApplied={mergedAppliedSet.has(job.id)}
+                        onQuickApply={(j) => onApplyJob(j)}
+                        onDismissJob={handleDismissJob}
                         onEditJob={handleEditJob}
                         onPublisherClick={onPublisherClick}
                         onDeleteJob={handleDeleteJob}
@@ -1112,6 +1354,27 @@ export function MissionsView({
                   ))}
                 </div>
               </>
+            )}
+
+            {activeSubTab === 'dashboard' && !isJobPoster(appUser) && (
+              <SeekerDashboardPanel
+                appUser={appUser}
+                sentApplications={sentApplications}
+                savedJobIds={savedJobIds}
+                matchingJobsCount={matchingJobsCount}
+                connectionsCount={connectionsCount}
+                jobs={jobs}
+                onOpenApplications={() => setActiveSubTab('requests')}
+                onOpenSavedJobs={() => { setFilterType('المحفوظة'); setActiveSubTab('discover'); }}
+                onOpenMatchingJobs={() => { setFilterType('من أجلك'); setActiveSubTab('discover'); }}
+                onOpenCVBuilder={() => setShowCVBuilderInline(true)}
+                onEditProfile={() => {
+                  setSelectedProfile(null);
+                  setIsEditingProfile(true);
+                  if (setActiveTab) setActiveTab('profile');
+                }}
+                onOpenJob={handleOpenJobDetail}
+              />
             )}
 
             {activeSubTab === 'my-posts' && (
